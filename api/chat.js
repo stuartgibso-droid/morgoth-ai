@@ -22,12 +22,26 @@ function json(status, body) {
   });
 }
 
+function trustedHosts(request) {
+  const hosts = [
+    request.headers.get("host"),
+    ...(request.headers.get("x-forwarded-host") || "").split(","),
+    process.env.VERCEL_URL,
+    process.env.VERCEL_BRANCH_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  ];
+  return new Set(hosts.map((h) => h?.trim().toLowerCase()).filter(Boolean));
+}
+
 function isCrossOrigin(request) {
+  // Browsers set Sec-Fetch-Site themselves and proxies don't rewrite it, unlike Host.
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite) return fetchSite !== "same-origin" && fetchSite !== "none";
+
   const origin = request.headers.get("origin");
   if (!origin) return false;
   try {
-    const host = request.headers.get("x-forwarded-host") || request.headers.get("host");
-    return new URL(origin).host !== host;
+    return !trustedHosts(request).has(new URL(origin).host.toLowerCase());
   } catch {
     return true;
   }

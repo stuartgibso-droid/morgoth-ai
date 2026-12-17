@@ -149,7 +149,7 @@ export async function POST(request) {
   if (!upstream.ok) {
     const code = typeof data?.error?.code === "string" ? data.error.code : null;
     console.error("[morgoth] OpenAI error", upstream.status, code, data?.error?.message);
-    if (code === "insufficient_quota") {
+    if (code === "insufficient_quota" || code === "credit_balance_exhausted" || code === "billing_hard_limit_reached") {
       return json(402, {
         error: "The OpenAI account has no remaining credit. Add billing or credit at platform.openai.com.",
         code,

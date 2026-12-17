@@ -134,7 +134,33 @@ tools: [
       });
     }
 
-    const answer = data.choices?.[0]?.message?.content;
+    const assistantMessage = data.choices?.[0]?.message;
+const answer = assistantMessage?.content;
+
+const sources = [];
+const seenUrls = new Set();
+
+for (const tool of assistantMessage?.executed_tools || []) {
+  for (const page of tool.browser_results || []) {
+    try {
+      const url = new URL(page.url);
+
+      if (
+        !["https:", "http:"].includes(url.protocol) ||
+        seenUrls.has(url.href)
+      ) continue;
+
+      seenUrls.add(url.href);
+
+      sources.push({
+        title: page.title || url.hostname,
+        url: url.href
+      });
+    } catch {
+      // Ignore invalid source URLs.
+    }
+  }
+}
 
     if (!answer) {
       return res.status(502).json({
@@ -144,7 +170,7 @@ tools: [
 
     return res.status(200).json({
       answer,
-      sources: [],
+      sources,
       model: data.model
     });
 

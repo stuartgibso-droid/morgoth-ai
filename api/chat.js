@@ -110,9 +110,9 @@ export default async function handler(req, res) {
             { role: "system", content: INSTRUCTIONS[mode] },
             ...messages
           ],
-          reasoning_effort: "high",
+          reasoning_effort: "medium",
           include_reasoning: false,
-          max_completion_tokens: 4000,
+          max_completion_tokens: 8000,
           temperature: 0.6
         }),
         signal: AbortSignal.timeout(55000)

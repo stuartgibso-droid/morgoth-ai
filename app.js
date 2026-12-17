@@ -27,21 +27,43 @@ function setMode(next){
 }
 document.querySelectorAll(".mode").forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 
+const MAX_HISTORY=20, MAX_MESSAGE_CHARS=8000;
+let history=[], sending=false;
+
 function addMessage(text,kind){
   const el=document.createElement("div");el.className="bubble "+kind;el.textContent=text;$("messages").append(el);$("messages").scrollTop=$("messages").scrollHeight;return el;
 }
+function addSources(el,sources){
+  if(!Array.isArray(sources)||!sources.length)return;
+  const list=document.createElement("div");list.className="sources";
+  const label=document.createElement("div");label.className="sourceslabel";label.textContent="SOURCES";list.append(label);
+  sources.forEach(s=>{
+    if(!/^https?:\/\//i.test(s.url))return;
+    const a=document.createElement("a");a.href=s.url;a.target="_blank";a.rel="noopener noreferrer";a.textContent=s.title||s.url;list.append(a);
+  });
+  el.append(list);
+}
 async function send(){
+  if(sending)return;
   const input=$("prompt"), message=input.value.trim();if(!message)return;
-  input.value="";addMessage(message,"user");
-  const waiting=addMessage("Morgoth is thinking…","assistant");$("send").disabled=true;
+  if(message.length>MAX_MESSAGE_CHARS){addMessage(`That message is too long. Keep it under ${MAX_MESSAGE_CHARS} characters.`,"assistant error");return;}
+  input.value="";addMessage(message,"user");history.push({role:"user",content:message});
+  const waiting=addMessage("Morgoth is thinking…","assistant pending");
+  sending=true;$("send").disabled=true;
   try{
-    const response=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message,mode})});
-    const data=await response.json();if(!response.ok)throw new Error(data.error||"Request failed");
-    waiting.textContent=data.answer;
-  }catch(err){waiting.textContent="I couldn't connect: "+err.message;}
-  finally{$("send").disabled=false;}
+    const response=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:history.slice(-MAX_HISTORY),mode})});
+    let data=null;try{data=await response.json();}catch{}
+    if(!response.ok||!data||typeof data.answer!=="string")throw new Error(data?.error||`Request failed (${response.status})`);
+    waiting.classList.remove("pending");waiting.textContent=data.answer;addSources(waiting,data.sources);
+    history.push({role:"assistant",content:data.answer});
+  }catch(err){
+    history.pop();
+    waiting.classList.remove("pending");waiting.classList.add("error");
+    waiting.textContent=navigator.onLine===false?"You appear to be offline. Reconnect and try again.":"I couldn't get an answer: "+err.message;
+  }
+  finally{sending=false;$("send").disabled=false;$("messages").scrollTop=$("messages").scrollHeight;}
 }
 $("send").onclick=send;
-$("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
+$("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){if(e.isComposing||e.keyCode===229)return;e.preventDefault();send();}});
 document.querySelectorAll(".quickgrid button").forEach(b=>b.onclick=()=>{setMode(b.dataset.prompt.startsWith("Research")?"research":"cloud");$("prompt").value=b.dataset.prompt;$("prompt").focus();});
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/service-worker.js").catch(()=>{}));

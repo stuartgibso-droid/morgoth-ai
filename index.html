@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090a12">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Morgoth">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <title>Morgoth AI</title>
+</head>
+<body>
+  <main class="app">
+    <header class="top">
+      <div class="brandmark">M</div>
+      <div><div class="brand">MORGOTH</div><div class="subbrand">PERSONAL INTELLIGENCE</div></div>
+      <span class="status"><i></i> READY</span>
+    </header>
+
+    <section class="hero">
+      <div class="eyebrow">YOUR AI. YOUR RULES.</div>
+      <h1>What shall we<br><em>work on?</em></h1>
+      <p>Research deeply. Build boldly. Think clearly.</p>
+    </section>
+
+    <section class="modebar" aria-label="Assistant mode">
+      <button class="mode active" data-mode="local"><span>◈</span> LOCAL VAULT</button>
+      <button class="mode" data-mode="cloud"><span>✦</span> CLOUD AI</button>
+      <button class="mode" data-mode="research"><span>⌕</span> RESEARCH</button>
+    </section>
+
+    <section id="localPanel" class="panel">
+      <div class="panelhead"><div><b>Private vault</b><small>Notes stay in this browser on this device.</small></div><span class="lock">🔒 ON-DEVICE</span></div>
+      <textarea id="noteInput" rows="3" placeholder="Add a private note, idea, reminder or detail..."></textarea>
+      <button id="saveNote" class="secondary">SAVE TO PRIVATE VAULT</button>
+      <div id="notes" class="notes"></div>
+      <p class="privacyhint">Local Vault searches your saved notes on this iPhone. It does not send them to the cloud. It is private storage and retrieval, not an offline language model.</p>
+    </section>
+
+    <section id="chatPanel" class="panel hidden">
+      <div class="panelhead"><div><b id="modeTitle">Cloud intelligence</b><small id="modeDesc">Advanced reasoning and problem solving.</small></div><span class="lock cloudlock">☁ SECURE CONNECTION</span></div>
+      <div id="messages" class="messages">
+        <div class="bubble assistant">I’m Morgoth. Give me a problem to solve, code to write, or a subject to investigate.</div>
+      </div>
+      <div class="composer">
+        <textarea id="prompt" rows="2" placeholder="Ask Morgoth anything..."></textarea>
+        <button id="send" aria-label="Send message">↑</button>
+      </div>
+      <div id="hint" class="hint">Your prompt is sent to the configured AI provider. Private Vault notes are never attached automatically.</div>
+    </section>
+
+    <section class="quick">
+      <div class="sectionlabel">START WITH A TASK</div>
+      <div class="quickgrid">
+        <button data-prompt="Research this topic thoroughly and cite your sources: ">⌕ <span>Research a topic</span></button>
+        <button data-prompt="Help me design and write a working program for: ">⌘ <span>Build a program</span></button>
+        <button data-prompt="Break this problem down and recommend a practical solution: ">◇ <span>Solve a problem</span></button>
+        <button data-prompt="Explain this clearly, step by step, with examples: ">↗ <span>Learn something</span></button>
+      </div>
+    </section>
+    <footer> MORGOTH AI <span>•</span> HYBRID EDITION <span>•</span> PRIVATE BY DESIGN</footer>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

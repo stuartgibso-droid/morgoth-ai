@@ -147,17 +147,27 @@ export async function POST(request) {
   }
 
   if (!upstream.ok) {
-    console.error("[morgoth] OpenAI error", upstream.status, data?.error?.code, data?.error?.message);
+    const code = typeof data?.error?.code === "string" ? data.error.code : null;
+    console.error("[morgoth] OpenAI error", upstream.status, code, data?.error?.message);
+    if (code === "insufficient_quota") {
+      return json(402, {
+        error: "The OpenAI account has no remaining credit. Add billing or credit at platform.openai.com.",
+        code,
+      });
+    }
     if (upstream.status === 429) {
-      return json(429, { error: "Morgoth is rate limited right now. Please wait a moment and retry." });
+      return json(429, { error: "Morgoth is rate limited right now. Please wait a moment and retry.", code });
     }
     if (upstream.status === 401 || upstream.status === 403) {
-      return json(502, { error: "The AI provider rejected the server's credentials." });
+      return json(502, { error: "OpenAI rejected the server's API key. Check OPENAI_API_KEY.", code });
+    }
+    if (code === "model_not_found" || upstream.status === 404) {
+      return json(502, { error: "The configured OpenAI model is not available to this API key.", code });
     }
     if (upstream.status === 400) {
-      return json(400, { error: "The AI provider could not process that request." });
+      return json(400, { error: "The AI provider could not process that request.", code });
     }
-    return json(502, { error: "The AI provider returned an error. Please try again." });
+    return json(502, { error: "The AI provider returned an error. Please try again.", code });
   }
 
   const { answer, sources } = extractAnswer(data ?? {});

@@ -195,14 +195,15 @@ async function callGateway(input) {
       throw new ProviderError(504, "The AI took too long to respond. Please try again.");
     }
     console.error("[morgoth] AI Gateway error:", err?.name, err?.statusCode, err?.message);
-    if (String(err?.message).includes("customer_verification_required") || err?.type === "customer_verification_required") {
+    const detail = `${err?.message ?? ""} ${err?.cause?.responseBody ?? ""}`;
+    if (detail.includes("customer_verification_required") || /add a credit card/i.test(detail)) {
       throw new ProviderError(
         402,
         "Vercel AI Gateway needs a credit card on the Vercel team to unlock its free credit (Vercel dashboard > AI Gateway).",
         { code: "gateway_verification_required" },
       );
     }
-    if (String(err?.message).includes("insufficient_funds")) {
+    if (detail.includes("insufficient_funds")) {
       throw new ProviderError(402, "Vercel AI Gateway has no remaining credit on this team.", { code: "gateway_insufficient_funds" });
     }
     if (err?.name === "GatewayAuthenticationError") {

@@ -1,4 +1,5 @@
-const OPENAI_URL = "https://api.openai.com/v1/responses";
+import OpenAI, { APIError, APIConnectionError, APIConnectionTimeoutError } from "openai";
+
 const DEFAULT_MODEL = "gpt-6.1-terra";
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_MESSAGES = 20;
@@ -102,155 +103,87 @@ function extractAnswer(data) {
 }
 
 class ProviderError extends Error {
-  constructor(status, message, { code = null, canFallback = false } = {}) {
+  constructor(status, message, code = null) {
     super(message);
     this.status = status;
     this.code = code;
-    this.canFallback = canFallback;
   }
 }
 
 const BILLING_CODES = new Set(["insufficient_quota", "credit_balance_exhausted", "billing_hard_limit_reached"]);
 
-async function callOpenAI(input, apiKey) {
-  const body = {
-    model: process.env.OPENAI_MODEL || DEFAULT_MODEL,
-    instructions: INSTRUCTIONS[input.mode],
-    input: input.messages,
-    max_output_tokens: 4000,
-    store: false,
-  };
-  if (input.mode === "research") body.tools = [{ type: "web_search" }];
+let client;
+function getClient() {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return null;
+  client ??= new OpenAI({ apiKey, timeout: UPSTREAM_TIMEOUT_MS, maxRetries: 1 });
+  return client;
+}
 
-  let upstream;
-  try {
-    upstream = await fetch(OPENAI_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-  } catch (err) {
-    if (err?.name === "TimeoutError") throw new ProviderError(504, "OpenAI took too long to respond. Please try again.");
-    console.error("[morgoth] Network error calling OpenAI:", err?.message);
-    throw new ProviderError(502, "Could not reach OpenAI.", { canFallback: true });
+function toProviderError(err) {
+  if (err instanceof APIConnectionTimeoutError) {
+    return new ProviderError(504, "OpenAI took too long to respond. Please try again.", "timeout");
   }
-
-  let data = null;
-  try {
-    data = await upstream.json();
-  } catch {}
-
-  if (!upstream.ok) {
-    const code = typeof data?.error?.code === "string" ? data.error.code : null;
-    console.error("[morgoth] OpenAI error", upstream.status, code, data?.error?.message);
+  if (err instanceof APIConnectionError) {
+    console.error("[morgoth] Network error calling OpenAI:", err.message);
+    return new ProviderError(502, "Could not reach OpenAI. Please try again.", "connection_error");
+  }
+  if (err instanceof APIError) {
+    const code = err.code || err.type || null;
+    console.error("[morgoth] OpenAI error", err.status, code, err.message);
     if (BILLING_CODES.has(code)) {
-      throw new ProviderError(402, "The OpenAI account has no remaining credit.", { code, canFallback: true });
-    }
-    if (upstream.status === 401 || upstream.status === 403) {
-      throw new ProviderError(502, "OpenAI rejected the server's API key.", { code, canFallback: true });
-    }
-    if (code === "model_not_found" || upstream.status === 404) {
-      throw new ProviderError(502, "The configured OpenAI model is not available to this API key.", { code, canFallback: true });
-    }
-    if (upstream.status === 429) throw new ProviderError(429, "OpenAI is rate limiting Morgoth. Wait a moment and retry.", { code });
-    if (upstream.status === 400) throw new ProviderError(400, "OpenAI could not process that request.", { code });
-    throw new ProviderError(502, "OpenAI returned an error. Please try again.", { code, canFallback: upstream.status >= 500 });
-  }
-
-  const { answer, sources } = extractAnswer(data ?? {});
-  if (!answer) {
-    throw new ProviderError(
-      502,
-      data?.status === "incomplete" ? "The response was cut short. Try a narrower question." : "OpenAI returned an empty response.",
-    );
-  }
-  return { answer, sources, model: data.model, provider: "openai" };
-}
-
-function collectGatewaySources(result) {
-  const sources = new Map();
-  const add = (url, title) => {
-    if (typeof url === "string" && /^https?:\/\//i.test(url) && !sources.has(url)) {
-      sources.set(url, { url, title: String(title || url).slice(0, 200) });
-    }
-  };
-  for (const s of result.sources ?? []) add(s.url, s.title);
-  for (const step of result.steps ?? []) {
-    for (const part of step.content ?? []) {
-      if (part.type !== "tool-result") continue;
-      const results = part.output?.results ?? part.output?.value?.results ?? [];
-      if (Array.isArray(results)) for (const r of results) add(r?.url, r?.title);
-    }
-  }
-  return [...sources.values()].slice(0, 10);
-}
-
-async function callGateway(input) {
-  const { generateText, gateway, stepCountIs } = await import("ai");
-  const model = process.env.MORGOTH_GATEWAY_MODEL || `openai/${DEFAULT_MODEL}`;
-  try {
-    const result = await generateText({
-      model,
-      instructions: INSTRUCTIONS[input.mode],
-      messages: input.messages,
-      maxOutputTokens: 4000,
-      abortSignal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-      ...(input.mode === "research"
-        ? { tools: { web_search: gateway.tools.perplexitySearch({ maxResults: 6 }) }, stopWhen: stepCountIs(4) }
-        : {}),
-    });
-    const answer = result.text?.trim();
-    if (!answer) throw new ProviderError(502, "The AI returned an empty response.");
-    return { answer, sources: collectGatewaySources(result), model, provider: "gateway" };
-  } catch (err) {
-    if (err instanceof ProviderError) throw err;
-    if (err?.name === "TimeoutError" || err?.name === "AbortError") {
-      throw new ProviderError(504, "The AI took too long to respond. Please try again.");
-    }
-    console.error("[morgoth] AI Gateway error:", err?.name, err?.statusCode, err?.message);
-    const detail = `${err?.message ?? ""} ${err?.cause?.responseBody ?? ""}`;
-    if (detail.includes("customer_verification_required") || /add a credit card/i.test(detail)) {
-      throw new ProviderError(
+      return new ProviderError(
         402,
-        "Vercel AI Gateway needs a credit card on the Vercel team to unlock its free credit (Vercel dashboard > AI Gateway).",
-        { code: "gateway_verification_required" },
+        "The OpenAI account linked to OPENAI_API_KEY has no remaining credit. Add credit at platform.openai.com > Settings > Billing.",
+        code,
       );
     }
-    if (detail.includes("insufficient_funds")) {
-      throw new ProviderError(402, "Vercel AI Gateway has no remaining credit on this team.", { code: "gateway_insufficient_funds" });
+    if (err.status === 401) return new ProviderError(502, "OpenAI rejected OPENAI_API_KEY. Check that the key is valid.", code);
+    if (err.status === 403) return new ProviderError(502, "This OpenAI key is not allowed to use that model or region.", code);
+    if (err.status === 404 || code === "model_not_found") {
+      return new ProviderError(502, "The configured OpenAI model is not available to this API key.", code);
     }
-    if (err?.name === "GatewayAuthenticationError") {
-      throw new ProviderError(502, "Vercel AI Gateway is not authorised for this deployment.", { code: "gateway_auth" });
-    }
-    if (err?.statusCode === 429 || err?.name === "GatewayRateLimitError") {
-      throw new ProviderError(429, "The AI is rate limited right now. Wait a moment and retry.", { code: "gateway_rate_limit" });
-    }
-    throw new ProviderError(502, "The AI Gateway returned an error. Please try again.", { code: "gateway_error" });
+    if (err.status === 429) return new ProviderError(429, "OpenAI is rate limiting Morgoth. Wait a moment and retry.", code);
+    if (err.status === 400) return new ProviderError(400, "OpenAI could not process that request.", code);
+    return new ProviderError(502, "OpenAI returned an error. Please try again.", code);
   }
+  console.error("[morgoth] Unexpected OpenAI client error:", err?.message);
+  return new ProviderError(500, "Morgoth hit an unexpected server error.");
 }
 
 async function generateAnswer(input) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    console.warn("[morgoth] OPENAI_API_KEY is unavailable here; using Vercel AI Gateway.");
-    return callGateway(input);
+  const openai = getClient();
+  if (!openai) {
+    console.error("[morgoth] OPENAI_API_KEY is not available in this environment.");
+    throw new ProviderError(
+      500,
+      "OPENAI_API_KEY is not available in this environment. It is set for Production and Preview deployments on Vercel.",
+      "missing_api_key",
+    );
   }
+
+  let response;
   try {
-    return await callOpenAI(input, apiKey);
+    response = await openai.responses.create({
+      model: process.env.OPENAI_MODEL || DEFAULT_MODEL,
+      instructions: INSTRUCTIONS[input.mode],
+      input: input.messages,
+      max_output_tokens: 4000,
+      store: false,
+      ...(input.mode === "research" ? { tools: [{ type: "web_search" }] } : {}),
+    });
   } catch (err) {
-    if (!(err instanceof ProviderError) || !err.canFallback) throw err;
-    console.warn("[morgoth] OpenAI unavailable (", err.code || err.message, "); falling back to Vercel AI Gateway.");
-    try {
-      return await callGateway(input);
-    } catch (fallbackErr) {
-      if (fallbackErr instanceof ProviderError) {
-        fallbackErr.message = `${err.message} Fallback also failed: ${fallbackErr.message}`;
-        fallbackErr.code = err.code || fallbackErr.code;
-      }
-      throw fallbackErr;
-    }
+    throw toProviderError(err);
   }
+
+  const { answer, sources } = extractAnswer(response);
+  if (!answer) {
+    throw new ProviderError(
+      502,
+      response.status === "incomplete" ? "The response was cut short. Try a narrower question." : "OpenAI returned an empty response.",
+    );
+  }
+  return { answer, sources, model: response.model };
 }
 
 export async function POST(request) {

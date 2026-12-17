@@ -9,6 +9,6 @@
     "dev": "node scripts/dev-server.js"
   },
   "dependencies": {
-    "ai": "^7.1.13"
+    "openai": "^7.77.0"
   }
 }

@@ -114,7 +114,7 @@ export default async function handler(req, res) {
 include_reasoning: false,
 max_completion_tokens: 8000,
 temperature: 0.6,
-citation_options: "enabled",
+tool_choice: "auto",
 tool_choice: mode === "research" ? "required" : "auto",
 tools: [
   { type: "browser_search" }

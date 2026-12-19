@@ -163,7 +163,7 @@ function renderMemories() {
 function saveLesson(question, answer) {
   const lesson = answer.trim().slice(0, 2500);
 
-  if (!lesson) return;
+  if (!lesson) return false;
 
   const duplicate = memories.some(memory =>
     memory.lesson === lesson
@@ -171,7 +171,7 @@ function saveLesson(question, answer) {
 
   if (duplicate) {
     alert("Morgoth already has this lesson saved.");
-    return;
+    return false;
   }
 
   memories.unshift({
@@ -180,12 +180,12 @@ function saveLesson(question, answer) {
     createdAt: new Date().toISOString()
   });
 
-  // Keep the learning memory manageable.
   memories = memories.slice(0, 100);
 
   persistMemories();
 
   alert("Lesson saved. Morgoth can now reuse it in future chats.");
+  return true;
 }
 
 function findRelevantMemories(question) {
@@ -216,27 +216,34 @@ function findRelevantMemories(question) {
     .map(item => item.memory);
 }
 
+// Returns both the context and the exact lessons included.
 function buildMemoryContext(question, originalLength) {
   const relevant = findRelevantMemories(question);
 
-  if (!relevant.length) return "";
+  if (!relevant.length) {
+    return { context: "", included: [] };
+  }
 
   let context = "\n\nRELEVANT SAVED MORGOTH LESSONS:\n";
+
   context +=
-    "These are user-approved saved lessons. Use them when relevant, but check whether they apply. They are not automatically verified facts.\n";
+    "These are user-approved saved lessons. Consider them when relevant, but check whether they apply. They are not automatically verified facts. If a lesson conflicts with reliable information, explain the conflict.\n";
+
+  const included = [];
 
   for (const memory of relevant) {
     const entry =
-      `\nPrevious question: ${memory.question}\nLesson: ${memory.lesson}\n`;
+      `\nPrevious question: ${memory.question || "Saved lesson"}\nLesson: ${memory.lesson || ""}\n`;
 
     if (originalLength + context.length + entry.length > 7800) {
       break;
     }
 
     context += entry;
+    included.push(memory);
   }
 
-  return context;
+  return { context, included };
 }
 
 createLearningPanel();
@@ -266,8 +273,8 @@ function setMode(next) {
 
   $("hint").textContent =
     mode === "research"
-      ? "Your prompt is sent to the cloud AI with web search enabled. Private Vault notes are never attached."
-      : "Your prompt is sent to the configured cloud AI. Private Vault notes are never attached automatically.";
+      ? "Research prompts go to the cloud AI with web search. Relevant saved learning lessons may also be sent. Private Vault notes are never attached."
+      : "Prompts go to the configured cloud AI. Relevant saved learning lessons may also be sent. Private Vault notes are never attached automatically.";
 }
 
 document.querySelectorAll(".mode").forEach(b =>
@@ -335,6 +342,38 @@ function addAIStatus(el, data) {
   el.append(status);
 }
 
+// Shows exactly which saved lessons were included in the request.
+function addMemoryStatus(el, included) {
+  const status = document.createElement("div");
+
+  status.style.cssText =
+    "margin-top:10px;padding:10px;border:1px solid #5555;border-radius:8px;font-size:13px;";
+
+  if (!included.length) {
+    status.textContent =
+      "MEMORY CONTEXT SENT: 0 lessons — no matching saved lessons found.";
+
+    el.append(status);
+    return;
+  }
+
+  const heading = document.createElement("strong");
+  heading.textContent =
+    `MEMORY CONTEXT SENT: ${included.length} lesson(s)`;
+
+  const list = document.createElement("ul");
+  list.style.cssText = "margin:6px 0 0;padding-left:20px;";
+
+  included.forEach(memory => {
+    const item = document.createElement("li");
+    item.textContent = memory.question || "Saved lesson";
+    list.append(item);
+  });
+
+  status.append(heading, list);
+  el.append(status);
+}
+
 function addLearningButton(el, question, answer) {
   const button = document.createElement("button");
 
@@ -343,9 +382,15 @@ function addLearningButton(el, question, answer) {
     "margin-top:12px;padding:8px 12px;cursor:pointer;";
 
   button.onclick = () => {
-    saveLesson(question, answer);
-    button.textContent = "LESSON SAVED";
-    button.disabled = true;
+    const saved = saveLesson(question, answer);
+
+    if (saved) {
+      button.textContent = "LESSON SAVED";
+      button.disabled = true;
+    } else {
+      button.textContent = "ALREADY SAVED";
+      button.disabled = true;
+    }
   };
 
   el.append(button);
@@ -385,11 +430,14 @@ async function send() {
   $("send").disabled = true;
 
   try {
-    // Retrieve relevant lessons from local memory.
-    const memoryContext =
+    // Retrieve matching lessons from browser storage.
+    const memoryResult =
       buildMemoryContext(message, message.length);
 
-    // Add memories only to the request, not the visible chat.
+    const memoryContext = memoryResult.context;
+    const includedMemories = memoryResult.included;
+
+    // Add matching lessons to the request only.
     const requestHistory = history
       .slice(-MAX_HISTORY)
       .map(item => ({ ...item }));
@@ -429,6 +477,7 @@ async function send() {
     waiting.textContent = data.answer;
 
     addAIStatus(waiting, data);
+    addMemoryStatus(waiting, includedMemories);
     addSources(waiting, data.sources);
 
     addLearningButton(

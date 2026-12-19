@@ -464,6 +464,9 @@ export default async function handler(req, res) {
     // GEMINI: FREE BACKUP AND REVIEWER
 
     async function runGemini(prompt) {
+      if (isGeminiCoolingDown()) {
+  throw new Error("Gemini is cooling down after a rate limit. Groq remains available.");
+}
       if (!geminiKey) {
         throw new Error("Gemini key missing.");
       }

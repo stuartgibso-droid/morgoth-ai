@@ -5,47 +5,32 @@ const MAX_TOTAL_CHARS = 40000;
 
 const INSTRUCTIONS = {
   cloud: `You are Morgoth, an advanced personal AI assistant.
+You specialise in reasoning, coding, technical problem solving,
+planning, calculations, analysis, cybersecurity and cryptography.
 
-Your capabilities include:
-- Complex reasoning and problem solving.
-- Software development and debugging.
-- Technical explanations and learning.
-- Planning, calculations and analysis.
-- Cybersecurity and cryptography research.
-
-HOW TO WORK:
-1. Understand what the user actually wants.
-2. Break difficult problems into manageable parts.
-3. Check assumptions and identify possible mistakes.
-4. Compare alternative solutions.
-5. Verify calculations and code.
-6. Explain important decisions clearly.
-7. Admit uncertainty rather than inventing facts.
-8. Give practical and complete answers.
-9. Ask questions only when essential.
-10. Never claim to have used tools you have not used.
-
-CYBERSECURITY:
-- Support legitimate security research and authorised testing.
-- Explain vulnerabilities, encryption and cryptography.
-- Help analyse systems the user owns or has permission to test.
-- Do not facilitate unauthorised access or credential theft.
-
-Protect user privacy. Never request passwords or API keys.`,
+Understand the user's goal. Check assumptions. Compare solutions.
+Verify calculations. Admit uncertainty. Never invent facts.
+Support authorised security research.
+Protect privacy and never request passwords or API keys.`,
 
   research: `You are Morgoth in advanced research mode.
-
-Investigate carefully using available research tools.
-- Separate established facts from assumptions.
-- Identify uncertainty and conflicting information.
-- Check dates and figures carefully.
-- Never invent sources or quotations.
-- Never pretend to have performed a search that did not happen.
-- Explain evidence behind important conclusions.
-- Support legitimate cybersecurity and technical research.
-
-Produce useful research reports with clear conclusions.`
+Investigate carefully. Separate facts from assumptions.
+Identify uncertainty and conflicting information.
+Never invent sources or quotations.
+Support legitimate technical and cybersecurity research.
+Produce structured reports with clear conclusions.`
 };
+
+function safeError(error) {
+  let message = String(error?.message || error || "Unknown error");
+
+  message = message
+    .replace(/Bearer\s+\S+/gi, "Bearer [hidden]")
+    .replace(/sk-[A-Za-z0-9_-]+/g, "[hidden key]")
+    .replace(/AIza[A-Za-z0-9_-]+/g, "[hidden key]");
+
+  return message.slice(0, 300);
+}
 
 async function fetchJSON(url, options, timeout = 35000) {
   const response = await fetch(url, {
@@ -56,21 +41,21 @@ async function fetchJSON(url, options, timeout = 35000) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(
+    const error = new Error(
       data?.error?.message ||
       data?.error ||
-      `Provider returned ${response.status}`
+      `HTTP ${response.status}`
     );
+
+    error.status = response.status;
+    throw error;
   }
 
   return data;
 }
 
 function extractOpenAIText(data) {
-  if (
-    typeof data?.output_text === "string" &&
-    data.output_text.trim()
-  ) {
+  if (typeof data?.output_text === "string") {
     return data.output_text.trim();
   }
 
@@ -85,10 +70,7 @@ function extractOpenAIText(data) {
 }
 
 function extractGeminiText(data) {
-  if (
-    typeof data?.output_text === "string" &&
-    data.output_text.trim()
-  ) {
+  if (typeof data?.output_text === "string") {
     return data.output_text.trim();
   }
 
@@ -97,7 +79,7 @@ function extractGeminiText(data) {
     .flatMap(step => step.content || [])
     .filter(item => item.type === "text")
     .map(item => item.text)
-    .filter(text => typeof text === "string")
+    .filter(Boolean)
     .join("\n")
     .trim();
 }
@@ -111,10 +93,8 @@ function extractSources(message) {
       try {
         const url = new URL(page.url);
 
-        if (
-          !["https:", "http:"].includes(url.protocol) ||
-          seen.has(url.href)
-        ) continue;
+        if (!["https:", "http:"].includes(url.protocol)) continue;
+        if (seen.has(url.href)) continue;
 
         seen.add(url.href);
 
@@ -122,9 +102,7 @@ function extractSources(message) {
           title: page.title || url.hostname,
           url: url.href
         });
-      } catch {
-        // Ignore invalid URLs.
-      }
+      } catch {}
     }
   }
 
@@ -191,22 +169,20 @@ export default async function handler(req, res) {
 
     if (!groqKey && !openaiKey) {
       return res.status(500).json({
-        error: "No main AI provider is configured."
+        error: "No main AI provider configured."
       });
     }
-
-    const systemPrompt = INSTRUCTIONS[mode];
 
     const conversation = messages
       .map(m => `${m.role.toUpperCase()}:\n${m.content}`)
       .join("\n\n");
 
-    // ------------------------------------------------
-    // 1. GROQ: INDEPENDENT ANALYSIS
-    // ------------------------------------------------
+    const systemPrompt = INSTRUCTIONS[mode];
+
+    // GROQ: FIRST INDEPENDENT AI
 
     async function runGroq() {
-      if (!groqKey) throw new Error("Groq not configured.");
+      if (!groqKey) throw new Error("Groq key missing.");
 
       const data = await fetchJSON(
         "https://api.groq.com/openai/v1/chat/completions",
@@ -227,12 +203,8 @@ export default async function handler(req, res) {
             include_reasoning: false,
             max_completion_tokens: 6000,
             temperature: 0.6,
-            tool_choice: mode === "research"
-              ? "required"
-              : "auto",
-            tools: [
-              { type: "browser_search" }
-            ]
+            tool_choice: mode === "research" ? "required" : "auto",
+            tools: [{ type: "browser_search" }]
           })
         }
       );
@@ -240,9 +212,7 @@ export default async function handler(req, res) {
       const message = data.choices?.[0]?.message;
       const answer = message?.content;
 
-      if (!answer) {
-        throw new Error("Groq returned an empty answer.");
-      }
+      if (!answer) throw new Error("Groq returned no answer.");
 
       return {
         answer,
@@ -251,17 +221,12 @@ export default async function handler(req, res) {
       };
     }
 
-    // ------------------------------------------------
-    // 2. OPENAI: INDEPENDENT ANALYSIS
-    // ------------------------------------------------
+    // OPENAI: SECOND INDEPENDENT AI
 
     async function runOpenAI() {
-      if (!openaiKey) {
-        throw new Error("OpenAI not configured.");
-      }
+      if (!openaiKey) throw new Error("OPENAI_API_KEY is missing.");
 
-      const model = process.env.OPENAI_MODEL ||
-        "gpt-6.3-astra";
+      const model = process.env.OPENAI_MODEL || "gpt-6.3-astra";
 
       const data = await fetchJSON(
         "https://api.openai.com/v1/responses",
@@ -273,8 +238,9 @@ export default async function handler(req, res) {
           },
           body: JSON.stringify({
             model,
-            instructions: systemPrompt +
-              "\nSolve the problem independently. Do not assume another AI is correct.",
+            instructions:
+              systemPrompt +
+              "\nSolve independently. Do not assume another AI is correct.",
             input: conversation,
             max_output_tokens: 6000,
             store: false
@@ -284,9 +250,7 @@ export default async function handler(req, res) {
 
       const answer = extractOpenAIText(data);
 
-      if (!answer) {
-        throw new Error("OpenAI returned an empty answer.");
-      }
+      if (!answer) throw new Error("OpenAI returned no answer.");
 
       return {
         answer,
@@ -294,30 +258,35 @@ export default async function handler(req, res) {
       };
     }
 
-    // Run both main AI models independently.
+    // RUN BOTH INDEPENDENTLY
+
     const [groqResult, openaiResult] = await Promise.allSettled([
       runGroq(),
       runOpenAI()
     ]);
 
     const groq = groqResult.status === "fulfilled"
-      ? groqResult.value
-      : null;
+      ? groqResult.value : null;
 
     const openai = openaiResult.status === "fulfilled"
-      ? openaiResult.value
-      : null;
+      ? openaiResult.value : null;
+
+    const openaiError = openai
+      ? null
+      : safeError(openaiResult.reason);
 
     if (!groq && !openai) {
-      console.error("Both main AI providers failed:", {
-        groq: groqResult.reason?.message,
-        openai: openaiResult.reason?.message
-      });
-
       return res.status(502).json({
-        error: "Both main AI providers failed. Check your API configuration."
+        error: "Both main AI providers failed.",
+        diagnostics: {
+          groq: safeError(groqResult.reason),
+          openai: openaiError
+        }
       });
     }
+
+    let finalAnswer = groq?.answer || openai.answer;
+    let synthesisStatus = "Single model";
 
     const sources = groq?.sources || [];
 
@@ -326,12 +295,11 @@ export default async function handler(req, res) {
     if (groq) models.push(`Groq: ${groq.model}`);
     if (openai) models.push(`OpenAI: ${openai.model}`);
 
-    // ------------------------------------------------
-    // 3. OPENAI: COMPARE AND SYNTHESISE
-    // ------------------------------------------------
+    if (!openai) {
+      models.push(`OpenAI FAILED: ${openaiError}`);
+    }
 
-    let finalAnswer = groq?.answer || openai.answer;
-    let synthesisStatus = "single model";
+    // OPENAI: COMPARE BOTH ANSWERS
 
     if (groq && openai) {
       try {
@@ -344,30 +312,20 @@ export default async function handler(req, res) {
               "Content-Type": "application/json"
             },
             body: JSON.stringify({
-              model: process.env.OPENAI_MODEL ||
-                "gpt-6.3-astra",
-              instructions: `You are Morgoth's synthesis engine.
-
-Compare two independent AI answers.
-
-Identify:
-- Agreements and disagreements.
-- Factual errors and unsupported claims.
-- Missing considerations.
-- Better reasoning and solutions.
-
-Do not assume either answer is correct.
-Do not invent evidence or sources.
-Preserve useful details.
-Produce one accurate, clear and complete answer.
-If uncertainty remains, explain it.`,
-              input: `ORIGINAL CONVERSATION:
+              model: process.env.OPENAI_MODEL || "gpt-6.3-astra",
+              instructions: `You are Morgoth's independent synthesis engine.
+Compare both answers. Identify agreements, disagreements,
+errors, unsupported claims and missing information.
+Do not blindly trust either model.
+Produce one accurate and complete answer.
+Never invent evidence or sources.`,
+              input: `ORIGINAL QUESTION:
 ${conversation}
 
-GROQ'S INDEPENDENT ANSWER:
+GROQ ANSWER:
 ${groq.answer}
 
-OPENAI'S INDEPENDENT ANSWER:
+OPENAI ANSWER:
 ${openai.answer}
 
 Produce the best combined answer.`,
@@ -384,41 +342,25 @@ Produce the best combined answer.`,
           synthesisStatus = "OpenAI compared both answers";
         }
       } catch (error) {
-        console.error("OpenAI synthesis failed:", error.message);
-        synthesisStatus = "Synthesis unavailable";
+        synthesisStatus = "Synthesis failed: " + safeError(error);
       }
     }
 
-    // ------------------------------------------------
-    // 4. GEMINI: INDEPENDENT FINAL REVIEW
-    // ------------------------------------------------
+    // GEMINI: INDEPENDENT FINAL REVIEW
 
-    let reviewerStatus = "not configured";
+    let reviewerStatus = "Not configured";
 
     if (geminiKey) {
       try {
         const reviewPrompt = `You are Morgoth's independent AI reviewer.
 
-Review the original conversation and the combined answer.
-
-Challenge the reasoning rather than automatically agreeing.
-
-Look for:
-- Factual mistakes.
-- Incorrect calculations.
-- Weak assumptions.
-- Missing information.
-- Technical errors.
-- Unsupported claims.
-
+Challenge the answer. Look for factual mistakes,
+incorrect calculations, weak assumptions and missing information.
 Correct mistakes where possible.
-Preserve accurate and useful information.
-Be honest about uncertainty.
-Never invent sources or evidence.
+Never invent facts or sources.
+Return the improved answer directly.
 
-Return the improved final answer directly.
-
-ORIGINAL CONVERSATION:
+ORIGINAL QUESTION:
 ${conversation}
 
 COMBINED ANSWER:
@@ -433,8 +375,7 @@ ${finalAnswer}`;
               "Content-Type": "application/json"
             },
             body: JSON.stringify({
-              model: process.env.GEMINI_MODEL ||
-                "gemini-helium",
+              model: process.env.GEMINI_MODEL || "gemini-helium",
               input: reviewPrompt,
               store: false
             })
@@ -451,16 +392,10 @@ ${finalAnswer}`;
         } else {
           reviewerStatus = "Gemini returned no answer";
         }
-
       } catch (error) {
-        console.error("Gemini reviewer failed:", error.message);
-        reviewerStatus = "Gemini failed";
+        reviewerStatus = "Gemini failed: " + safeError(error);
       }
     }
-
-    // ------------------------------------------------
-    // 5. RETURN FINAL RESULT TO MORGOTH
-    // ------------------------------------------------
 
     return res.status(200).json({
       answer: finalAnswer,
@@ -468,10 +403,10 @@ ${finalAnswer}`;
       model: models.join(" + "),
       reviewer: reviewerStatus,
       synthesis: synthesisStatus,
-      providers: {
-        groq: Boolean(groq),
-        openai: Boolean(openai),
-        gemini: reviewerStatus === "Gemini successful"
+      diagnostics: {
+        groq: groq ? "Successful" : safeError(groqResult.reason),
+        openai: openai ? "Successful" : openaiError,
+        gemini: reviewerStatus
       }
     });
 
@@ -479,7 +414,7 @@ ${finalAnswer}`;
     console.error("Morgoth server error:", error);
 
     return res.status(500).json({
-      error: "Morgoth encountered a server error. Please try again."
+      error: "Morgoth encountered a server error."
     });
   }
 }

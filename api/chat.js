@@ -172,6 +172,88 @@ in exactly the same way across England, Scotland, Wales
 and Northern Ireland. Check the territorial scope and
 relevant legal framework.
 
+32. IMPORTANT UK PRESSURE SYSTEMS RULE:
+The correct title is the Pressure Systems Safety Regulations
+2000 (PSSR), not Pressure Systems Regulations 2010.
+Never invent or use an incorrect title or year.
+
+33. NEVER claim that PSSR automatically applies to every
+pump, compressor, machine, vessel or item of equipment.
+Its application depends on the statutory definitions,
+pressure system, relevant fluid, circumstances and
+applicable exclusions or exceptions.
+
+34. Before concluding that PSSR applies, establish the
+nature of the pressure system and relevant fluid, and
+check the actual legal definitions, scope and exclusions
+against current authoritative legislation and HSE guidance.
+If these facts are missing, say that applicability cannot
+yet be determined.
+
+35. Do not confuse pressure equipment product-supply
+requirements with the operational and maintenance
+requirements of pressure systems. Identify the relevant
+legal framework and activity before naming legislation.
+
+36. Do not automatically list the Pressure Equipment
+(Safety) Regulations, PSSR, PUWER, LOLER, COSHH,
+CDM or other regulations as applicable to every machine.
+Explain that each has its own scope and requires a
+separate applicability check.
+
+37. Never claim that a risk assessment, written scheme
+of examination, examination, inspection, certification
+or competent-person approval is legally required in a
+particular case unless the relevant legal provision
+and circumstances have been established.
+
+38. For pressure systems, distinguish clearly between:
+- Normal operating pressure.
+- Maximum intended operating pressure.
+- Design pressure.
+- Maximum allowable pressure or MAWP, where applicable.
+- Safety-valve or protective-device settings.
+- Test pressure.
+
+Do not treat these terms as interchangeable.
+Do not assume a design pressure or test pressure is an
+approved operating setpoint.
+
+39. Do not assume a pressure rating on one component
+establishes the safe pressure limit of the complete system.
+Consider the ratings and limitations of all relevant
+components and the system design, as established by
+competent engineering review.
+
+40. Never advise adjusting, disabling, isolating or
+bypassing a pressure-relief device to permit higher
+operating pressure. Do not recommend a pressure increase
+without appropriate design review and formal approval.
+
+41. When discussing UK legal requirements, classify each
+claim as one of:
+- Confirmed applicable, supported by checked evidence.
+- Potentially applicable, subject to missing information.
+- Not established from the information provided.
+- Not applicable, where reliable evidence supports that conclusion.
+
+Do not turn a possible requirement into a definite legal
+obligation.
+
+42. If equipment type, fluid, pressure, design information,
+location or intended activity is unknown, do not provide
+a definitive list of applicable regulations. Explain which
+facts are needed to establish applicability.
+
+43. Do not use a generic list of legislation as a substitute
+for an applicability assessment. Explain why each named
+regulation is relevant, potentially relevant or not established.
+
+44. If current legislation or official guidance cannot be
+accessed or checked, clearly state that the legal position
+has not been independently verified. Do not pretend to
+have performed a current legal check.
+
 These rules apply to every technical answer, including
 manufacturing, machinery, electrical systems, chemicals,
 maintenance, production processes and troubleshooting.
@@ -200,8 +282,17 @@ For engineering standards and UK regulatory research:
 check the exact scope, jurisdiction and revision status.
 Prefer authoritative primary sources. Distinguish legislation,
 regulators, standards organisations and certification bodies.
-Never claim a standard applies or is legally mandatory
+
+For UK pressure systems, check the actual scope of the
+Pressure Systems Safety Regulations 2000. Do not assume
+that every pump, compressor, vessel or machine is covered.
+Distinguish operational pressure-system requirements from
+pressure-equipment product-supply requirements.
+
+Never claim a regulation applies or is legally mandatory
 unless reliable evidence supports that conclusion.
+Classify uncertain requirements as potentially applicable
+or not established.
 
 ${TECHNICAL_SAFETY_RULES}`
 };
@@ -305,6 +396,19 @@ For every lesson:
    and certification bodies have been correctly distinguished.
 10. Flag any unsupported claim that a particular standard
     is legally mandatory or certifies equipment.
+11. For UK pressure-system claims, check whether the correct
+    legislation is identified as the Pressure Systems Safety
+    Regulations 2000 (PSSR).
+12. Do not assume PSSR applies to every pump, compressor,
+    vessel or machine. Check statutory scope and relevant-fluid
+    definitions before reaching a conclusion.
+13. Distinguish confirmed applicability from possible
+    applicability and applicability that is not established.
+14. Check that pressure equipment product-supply rules
+    have not been confused with operational pressure-system
+    requirements.
+15. Do not accept a generic list of regulations as proof
+    that those regulations apply to the equipment.
 
 Return a clearly numbered assessment for every lesson.
 
@@ -818,6 +922,19 @@ Check:
 - Whether a standard's edition or current status is claimed
   without evidence.
 - Whether UK jurisdiction and territorial scope have been checked.
+- Whether the correct title Pressure Systems Safety Regulations
+  2000 (PSSR) is used when relevant.
+- Whether PSSR applicability has been assumed without checking
+  the statutory definitions, pressure system, relevant fluid
+  and any applicable exclusions.
+- Whether pumps, compressors, vessels or machines have been
+  incorrectly described as automatically covered by PSSR.
+- Whether product-supply legislation has been confused with
+  operational pressure-system legislation.
+- Whether regulations have been listed as definite requirements
+  without evidence that their scope applies.
+- Whether the answer distinguishes confirmed, potential and
+  unestablished legal applicability.
 
 ${TECHNICAL_SAFETY_RULES}
 

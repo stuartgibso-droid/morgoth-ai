@@ -2,7 +2,9 @@
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 8000;
 const MAX_TOTAL_CHARS = 40000;
-// Avoid repeatedly calling Gemini after a rate limit.
+
+// Gemini rate-limit protection.
+// Best-effort cooldown: Vercel may restart serverless instances.
 let geminiRateLimitedUntil = 0;
 
 function isGeminiCoolingDown() {
@@ -10,14 +12,20 @@ function isGeminiCoolingDown() {
 }
 
 function activateGeminiCooldown(error) {
-  const message = String(error?.message || error || "").toLowerCase();
+  const message = String(
+    error?.message || error || ""
+  ).toLowerCase();
 
   if (
+    error?.status === 429 ||
     message.includes("rate limit") ||
     message.includes("quota") ||
-    error?.status === 429
+    message.includes("limit exceeded") ||
+    message.includes("requests per day") ||
+    message.includes("resource exhausted")
   ) {
-    geminiRateLimitedUntil = Date.now() + 13 * 60 * 60 * 1000;
+    geminiRateLimitedUntil =
+      Date.now() + 13 * 60 * 60 * 1000;
   }
 }
 
@@ -40,7 +48,9 @@ Produce structured reports with clear conclusions.`
 };
 
 function safeError(error) {
-  let message = String(error?.message || error || "Unknown error");
+  let message = String(
+    error?.message || error || "Unknown error"
+  );
 
   message = message
     .replace(/Bearer\s+\S+/gi, "Bearer [hidden]")
@@ -157,12 +167,11 @@ ${lesson.lesson}`
 }
 
 async function runGroqVerification(prompt) {
-    if (isGeminiCoolingDown()) {
-    throw new Error("Gemini temporarily paused after rate limit. Groq remains available.");
-  }
   const key = process.env.GROQ_API_KEY;
 
-  if (!key) throw new Error("Groq key missing.");
+  if (!key) {
+    throw new Error("Groq key missing.");
+  }
 
   const data = await fetchJSON(
     "https://api.groq.com/openai/v1/chat/completions",
@@ -173,7 +182,8 @@ async function runGroqVerification(prompt) {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        model: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
+        model: process.env.GROQ_MODEL ||
+          "openai/gpt-oss-20b",
         messages: [
           {
             role: "system",
@@ -195,15 +205,23 @@ async function runGroqVerification(prompt) {
 
   const answer = data.choices?.[0]?.message?.content;
 
-  if (!answer) throw new Error("Groq returned no assessment.");
+  if (!answer) {
+    throw new Error("Groq returned no assessment.");
+  }
 
   return answer;
 }
 
 async function runGeminiVerification(prompt) {
+  if (isGeminiCoolingDown()) {
+    throw new Error("Gemini is temporarily paused after its rate limit.");
+  }
+
   const key = process.env.GEMINI_API_KEY;
 
-  if (!key) throw new Error("Gemini key missing.");
+  if (!key) {
+    throw new Error("Gemini key missing.");
+  }
 
   const data = await fetchJSON(
     "https://generativelanguage.googleapis.com/v1beta/interactions",
@@ -224,7 +242,9 @@ async function runGeminiVerification(prompt) {
 
   const answer = extractGeminiText(data);
 
-  if (!answer) throw new Error("Gemini returned no assessment.");
+  if (!answer) {
+    throw new Error("Gemini returned no assessment.");
+  }
 
   return answer;
 }
@@ -232,13 +252,14 @@ async function runGeminiVerification(prompt) {
 async function verifyLessons(lessons) {
   const prompt = buildVerificationPrompt(lessons);
 
-  // Both models receive the same lessons independently.
   const results = await Promise.allSettled([
     runGroqVerification(prompt),
     runGeminiVerification(prompt)
   ]);
-prompt)
-  ]);
+
+  if (results[1].status === "rejected") {
+    activateGeminiCooldown(results[1].reason);
+  }
 
   const groq = results[0].status === "fulfilled"
     ? results[0].value
@@ -286,13 +307,15 @@ export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
 
   if (req.method !== "POST") {
-    return res.status(405).json({ error: "Use POST." });
+    return res.status(405).json({
+      error: "Use POST."
+    });
   }
 
   try {
     const body = req.body || {};
 
-    // SPECIAL ACTION: VERIFY SAVED LESSONS
+    // VERIFY SAVED LESSONS
 
     if (body.action === "verify_lessons") {
       const lessons = body.lessons;
@@ -324,7 +347,9 @@ export default async function handler(req, res) {
           });
         }
 
-        total += lesson.question.length + lesson.lesson.length;
+        total +=
+          lesson.question.length +
+          lesson.lesson.length;
       }
 
       if (total > 12000) {
@@ -357,7 +382,9 @@ export default async function handler(req, res) {
     const { messages, mode = "cloud" } = body;
 
     if (!["cloud", "research"].includes(mode)) {
-      return res.status(400).json({ error: "Invalid mode." });
+      return res.status(400).json({
+        error: "Invalid mode."
+      });
     }
 
     if (
@@ -465,8 +492,9 @@ export default async function handler(req, res) {
 
     async function runGemini(prompt) {
       if (isGeminiCoolingDown()) {
-  throw new Error("Gemini is cooling down after a rate limit. Groq remains available.");
-}
+        throw new Error("Gemini is temporarily paused after its rate limit.");
+      }
+
       if (!geminiKey) {
         throw new Error("Gemini key missing.");
       }
@@ -518,7 +546,7 @@ export default async function handler(req, res) {
     let synthesisStatus = "Not required";
     let sources = [];
 
-    // IF GROQ FAILS, GEMINI TAKES OVER
+    // GEMINI BACKUP IF GROQ FAILS
 
     if (!groq) {
       if (!geminiKey) {
@@ -545,6 +573,8 @@ ${conversation}`
         modelStatus = "Gemini: backup main AI";
         reviewerStatus = "Gemini used as backup";
       } catch (error) {
+        activateGeminiCooldown(error);
+
         return res.status(502).json({
           error: "All free AI providers failed.",
           diagnostics: {
@@ -588,11 +618,11 @@ Return the improved answer directly.`;
           reviewerStatus = "Gemini successful";
           modelStatus += " + Gemini reviewer";
         } catch (error) {
-          reviewerStatus = "Gemini failed: " + safeError(error);
+          activateGeminiCooldown(error);
+          reviewerStatus =
+            "Gemini unavailable: " + safeError(error);
         }
-      }
-
-      if (!geminiKey) {
+      } else {
         reviewerStatus = "Gemini not configured";
       }
     }
@@ -611,7 +641,10 @@ Return the improved answer directly.`;
     });
 
   } catch (error) {
-    console.error("Morgoth server error:", safeError(error));
+    console.error(
+      "Morgoth server error:",
+      safeError(error)
+    );
 
     return res.status(500).json({
       error: "Morgoth encountered a server error."

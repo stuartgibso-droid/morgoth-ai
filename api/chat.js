@@ -222,9 +222,10 @@ Preserve useful details and explain uncertainty.`
   }
 }
     return res.status(200).json({
-      finalAnswer,
-      sources,
-      model: data.model
+  answer: finalAnswer,
+  sources,
+  model: data.model
+});
     });
 
   } catch (error) {

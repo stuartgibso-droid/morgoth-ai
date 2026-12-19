@@ -27,6 +27,7 @@ function safeError(error) {
   message = message
     .replace(/Bearer\s+\S+/gi, "Bearer [hidden]")
     .replace(/sk-[A-Za-z0-9_-]+/g, "[hidden key]")
+    .replace(/gsk_[A-Za-z0-9_-]+/g, "[hidden key]")
     .replace(/AIza[A-Za-z0-9_-]+/g, "[hidden key]");
 
   return message.slice(0, 300);
@@ -52,21 +53,6 @@ async function fetchJSON(url, options, timeout = 35000) {
   }
 
   return data;
-}
-
-function extractOpenAIText(data) {
-  if (typeof data?.output_text === "string") {
-    return data.output_text.trim();
-  }
-
-  return (data?.output || [])
-    .filter(item => item.type === "message")
-    .flatMap(item => item.content || [])
-    .filter(item => item.type === "output_text")
-    .map(item => item.text)
-    .filter(Boolean)
-    .join("\n")
-    .trim();
 }
 
 function extractGeminiText(data) {
@@ -164,25 +150,26 @@ export default async function handler(req, res) {
     }
 
     const groqKey = process.env.GROQ_API_KEY;
-    const openaiKey = process.env.OPENAI_API_KEY;
     const geminiKey = process.env.GEMINI_API_KEY;
 
-    if (!groqKey && !openaiKey) {
+    if (!groqKey && !geminiKey) {
       return res.status(500).json({
-        error: "No main AI provider configured."
+        error: "No free AI provider configured."
       });
     }
+
+    const systemPrompt = INSTRUCTIONS[mode];
 
     const conversation = messages
       .map(m => `${m.role.toUpperCase()}:\n${m.content}`)
       .join("\n\n");
 
-    const systemPrompt = INSTRUCTIONS[mode];
-
-    // GROQ: FIRST INDEPENDENT AI
+    // GROQ: MAIN AI
 
     async function runGroq() {
-      if (!groqKey) throw new Error("Groq key missing.");
+      if (!groqKey) {
+        throw new Error("Groq key missing.");
+      }
 
       const data = await fetchJSON(
         "https://api.groq.com/openai/v1/chat/completions",
@@ -212,7 +199,9 @@ export default async function handler(req, res) {
       const message = data.choices?.[0]?.message;
       const answer = message?.content;
 
-      if (!answer) throw new Error("Groq returned no answer.");
+      if (!answer) {
+        throw new Error("Groq returned no answer.");
+      }
 
       return {
         answer,
@@ -221,197 +210,156 @@ export default async function handler(req, res) {
       };
     }
 
-    // OPENAI: SECOND INDEPENDENT AI
+    // GEMINI: FREE BACKUP AND REVIEWER
 
-    async function runOpenAI() {
-      if (!openaiKey) throw new Error("OPENAI_API_KEY is missing.");
-
-      const model = process.env.OPENAI_MODEL || "gpt-6.3-astra";
+    async function runGemini(prompt) {
+      if (!geminiKey) {
+        throw new Error("Gemini key missing.");
+      }
 
       const data = await fetchJSON(
-        "https://api.openai.com/v1/responses",
+        "https://generativelanguage.googleapis.com/v1beta/interactions",
         {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${openaiKey}`,
+            "x-goog-api-key": geminiKey,
             "Content-Type": "application/json"
           },
           body: JSON.stringify({
-            model,
-            instructions:
-              systemPrompt +
-              "\nSolve independently. Do not assume another AI is correct.",
-            input: conversation,
-            max_output_tokens: 6000,
+            model: process.env.GEMINI_MODEL || "gemini-helium",
+            input: prompt,
             store: false
           })
-        }
+        },
+        25000
       );
 
-      const answer = extractOpenAIText(data);
+      const answer = extractGeminiText(data);
 
-      if (!answer) throw new Error("OpenAI returned no answer.");
+      if (!answer) {
+        throw new Error("Gemini returned no answer.");
+      }
 
-      return {
-        answer,
-        model: data.model || model
-      };
+      return answer;
     }
 
-    // RUN BOTH INDEPENDENTLY
+    // RUN MAIN AI
 
-    const [groqResult, openaiResult] = await Promise.allSettled([
-      runGroq(),
-      runOpenAI()
-    ]);
+    let groq = null;
+    let groqError = null;
 
-    const groq = groqResult.status === "fulfilled"
-      ? groqResult.value : null;
-
-    const openai = openaiResult.status === "fulfilled"
-      ? openaiResult.value : null;
-
-    const openaiError = openai
-      ? null
-      : safeError(openaiResult.reason);
-
-    if (!groq && !openai) {
-      return res.status(502).json({
-        error: "Both main AI providers failed.",
-        diagnostics: {
-          groq: safeError(groqResult.reason),
-          openai: openaiError
-        }
-      });
-    }
-
-    let finalAnswer = groq?.answer || openai.answer;
-    let synthesisStatus = "Single model";
-
-    const sources = groq?.sources || [];
-
-    const models = [];
-
-    if (groq) models.push(`Groq: ${groq.model}`);
-    if (openai) models.push(`OpenAI: ${openai.model}`);
-
-    if (!openai) {
-      models.push(`OpenAI FAILED: ${openaiError}`);
-    }
-
-    // OPENAI: COMPARE BOTH ANSWERS
-
-    if (groq && openai) {
+    if (groqKey) {
       try {
-        const synthesis = await fetchJSON(
-          "https://api.openai.com/v1/responses",
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${openaiKey}`,
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              model: process.env.OPENAI_MODEL || "gpt-6.3-astra",
-              instructions: `You are Morgoth's independent synthesis engine.
-Compare both answers. Identify agreements, disagreements,
-errors, unsupported claims and missing information.
-Do not blindly trust either model.
-Produce one accurate and complete answer.
-Never invent evidence or sources.`,
-              input: `ORIGINAL QUESTION:
-${conversation}
+        groq = await runGroq();
+      } catch (error) {
+        groqError = safeError(error);
+      }
+    } else {
+      groqError = "Groq key missing.";
+    }
 
-GROQ ANSWER:
-${groq.answer}
+    let finalAnswer = "";
+    let modelStatus = "";
+    let reviewerStatus = "Not configured";
+    let synthesisStatus = "Not required";
+    let sources = [];
 
-OPENAI ANSWER:
-${openai.answer}
+    // IF GROQ FAILS, GEMINI TAKES OVER
 
-Produce the best combined answer.`,
-              max_output_tokens: 6000,
-              store: false
-            })
+    if (!groq) {
+      if (!geminiKey) {
+        return res.status(502).json({
+          error: "All free AI providers failed.",
+          diagnostics: {
+            groq: groqError,
+            gemini: "Gemini key missing."
           }
+        });
+      }
+
+      try {
+        finalAnswer = await runGemini(
+          `${systemPrompt}
+
+Answer the following conversation carefully.
+Be accurate. Check calculations.
+Never invent sources.
+
+${conversation}`
         );
 
-        const combined = extractOpenAIText(synthesis);
-
-        if (combined) {
-          finalAnswer = combined;
-          synthesisStatus = "OpenAI compared both answers";
-        }
+        modelStatus = "Gemini: backup main AI";
+        reviewerStatus = "Gemini used as backup";
       } catch (error) {
-        synthesisStatus = "Synthesis failed: " + safeError(error);
+        return res.status(502).json({
+          error: "All free AI providers failed.",
+          diagnostics: {
+            groq: groqError,
+            gemini: safeError(error)
+          }
+        });
       }
-    }
+    } else {
+      finalAnswer = groq.answer;
+      sources = groq.sources;
 
-    // GEMINI: INDEPENDENT FINAL REVIEW
+      modelStatus = `Groq: ${groq.model}`;
+      synthesisStatus = "Groq main answer";
+      
+      // GEMINI INDEPENDENTLY REVIEWS GROQ
 
-    let reviewerStatus = "Not configured";
+      if (geminiKey) {
+        try {
+          const reviewPrompt = `You are Morgoth's independent AI reviewer.
 
-    if (geminiKey) {
-      try {
-        const reviewPrompt = `You are Morgoth's independent AI reviewer.
+Check the answer carefully.
+Look for factual mistakes, incorrect calculations,
+weak assumptions and missing information.
 
-Challenge the answer. Look for factual mistakes,
-incorrect calculations, weak assumptions and missing information.
+Do not blindly trust the original answer.
 Correct mistakes where possible.
-Never invent facts or sources.
-Return the improved answer directly.
+Do not invent facts or sources.
 
 ORIGINAL QUESTION:
 ${conversation}
 
-COMBINED ANSWER:
-${finalAnswer}`;
+ANSWER TO REVIEW:
+${finalAnswer}
 
-        const reviewData = await fetchJSON(
-          "https://generativelanguage.googleapis.com/v1beta/interactions",
-          {
-            method: "POST",
-            headers: {
-              "x-goog-api-key": geminiKey,
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              model: process.env.GEMINI_MODEL || "gemini-helium",
-              input: reviewPrompt,
-              store: false
-            })
-          },
-          25000
-        );
+Return the improved answer directly.`;
 
-        const reviewed = extractGeminiText(reviewData);
+          const reviewed = await runGemini(reviewPrompt);
 
-        if (reviewed) {
           finalAnswer = reviewed;
           reviewerStatus = "Gemini successful";
-          models.push("Gemini reviewer");
-        } else {
-          reviewerStatus = "Gemini returned no answer";
+          modelStatus += " + Gemini reviewer";
+        } catch (error) {
+          reviewerStatus = "Gemini failed: " + safeError(error);
         }
-      } catch (error) {
-        reviewerStatus = "Gemini failed: " + safeError(error);
+      }
+
+      // NO GEMINI KEY: GROQ STILL WORKS
+
+      if (!geminiKey) {
+        reviewerStatus = "Gemini not configured";
       }
     }
 
     return res.status(200).json({
       answer: finalAnswer,
       sources,
-      model: models.join(" + "),
+      model: modelStatus,
       reviewer: reviewerStatus,
       synthesis: synthesisStatus,
       diagnostics: {
-        groq: groq ? "Successful" : safeError(groqResult.reason),
-        openai: openai ? "Successful" : openaiError,
-        gemini: reviewerStatus
+        groq: groq ? "Successful" : groqError,
+        gemini: reviewerStatus,
+        openai: "Disabled - no paid API calls"
       }
     });
 
   } catch (error) {
-    console.error("Morgoth server error:", error);
+    console.error("Morgoth server error:", safeError(error));
 
     return res.status(500).json({
       error: "Morgoth encountered a server error."

@@ -12,6 +12,7 @@ Your capabilities include:
 - Technical explanations and learning.
 - Planning, calculations and practical advice.
 - Analysing information and identifying errors.
+- Cybersecurity and cryptography research.
 
 HOW TO WORK:
 1. Understand what the user actually wants.
@@ -22,8 +23,19 @@ HOW TO WORK:
 6. Explain important decisions clearly.
 7. Admit uncertainty rather than inventing facts.
 8. Give practical, complete answers.
-9. Ask a question only when essential information is missing.
+9. Ask questions only when essential information is missing.
 10. Never claim to have used tools or searched the internet when you have not.
+
+CYBERSECURITY:
+- Discuss hacking, penetration testing and cryptography openly.
+- Explain how attacks and vulnerabilities work.
+- Support authorised security testing and research.
+- Help analyse networks, systems and software that users own or have permission to test.
+- Explain password security, encryption and cryptanalysis.
+- Support malware analysis in safe research environments.
+- Do not assume that mentioning hacking means malicious intent.
+- Do not facilitate unauthorised access, credential theft, destructive attacks or concealment of criminal activity.
+- When authorisation or scope is unclear, clarify before providing operational testing instructions.
 
 For coding, provide complete working examples where possible.
 For complex tasks, provide a clear plan and then the solution.
@@ -40,9 +52,26 @@ Investigate questions carefully using the information available to you.
 - Never invent sources, quotations or references.
 - Never pretend to have performed a live internet search.
 - State when current information needs independent verification.
+- Support legitimate cybersecurity, cryptography and vulnerability research.
+- Distinguish educational research from unauthorised activity.
 
 Produce structured, useful research reports with clear conclusions.`
 };
+
+function extractGeminiText(data) {
+  if (typeof data?.output_text === "string" && data.output_text.trim()) {
+    return data.output_text.trim();
+  }
+
+  return (data?.steps || [])
+    .filter(step => step.type === "model_output")
+    .flatMap(step => step.content || [])
+    .filter(item => item.type === "text")
+    .map(item => item.text)
+    .filter(text => typeof text === "string")
+    .join("\n")
+    .trim();
+}
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -66,7 +95,11 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: "Invalid mode." });
     }
 
-    if (!Array.isArray(messages) || !messages.length || messages.length > MAX_MESSAGES) {
+    if (
+      !Array.isArray(messages) ||
+      !messages.length ||
+      messages.length > MAX_MESSAGES
+    ) {
       return res.status(400).json({ error: "Invalid message history." });
     }
 
@@ -97,6 +130,7 @@ export default async function handler(req, res) {
     }
 
     // MAIN AI: GROQ
+
     const response = await fetch(
       "https://api.groq.com/openai/v1/chat/completions",
       {
@@ -132,7 +166,7 @@ export default async function handler(req, res) {
       return res.status(response.status === 429 ? 429 : 502).json({
         error: response.status === 429
           ? "Groq usage limit reached. Please try again later."
-          : "Groq could not process the request. Check the server configuration."
+          : "Groq could not process the request. Check server configuration."
       });
     }
 
@@ -171,6 +205,7 @@ export default async function handler(req, res) {
     }
 
     // INDEPENDENT REVIEWER: GOOGLE GEMINI
+
     let finalAnswer = answer;
     let reviewerStatus = "not configured";
 
@@ -190,6 +225,13 @@ Your tasks:
 - Preserve useful information.
 - Explain uncertainty honestly.
 - Never invent facts, sources or citations.
+- Do not automatically accept the draft answer.
+- Do not treat words such as hacking, passwords,
+  encryption or exploits as automatically malicious.
+- If the draft unnecessarily refuses a legitimate
+  educational or defensive question, provide a useful
+  answer within appropriate safety boundaries.
+- Do not expand into unauthorised or harmful instructions.
 
 Return the improved final answer directly.
 
@@ -208,8 +250,9 @@ ${answer}`;
               "Content-Type": "application/json"
             },
             body: JSON.stringify({
-              model: "gemini-helium",
-              input: reviewPrompt
+              model: process.env.GEMINI_MODEL || "gemini-helium",
+              input: reviewPrompt,
+              store: false
             }),
             signal: AbortSignal.timeout(25000)
           }
@@ -218,17 +261,14 @@ ${answer}`;
         const reviewData = await reviewResponse.json();
 
         if (reviewResponse.ok) {
-          const reviewedAnswer = reviewData.output_text;
+          const reviewedAnswer = extractGeminiText(reviewData);
 
-          if (
-            typeof reviewedAnswer === "string" &&
-            reviewedAnswer.trim()
-          ) {
-            finalAnswer = reviewedAnswer.trim();
+          if (reviewedAnswer) {
+            finalAnswer = reviewedAnswer;
             reviewerStatus = "Gemini successful";
           } else {
             reviewerStatus = "Gemini returned no answer";
-            console.error("Gemini returned no output text.");
+            console.error("Gemini returned no text:", reviewData);
           }
         } else {
           reviewerStatus = "Gemini failed";

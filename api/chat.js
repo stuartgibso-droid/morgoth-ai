@@ -4,7 +4,6 @@ const MAX_MESSAGE_CHARS = 8000;
 const MAX_TOTAL_CHARS = 40000;
 
 // Gemini rate-limit protection.
-// Best-effort cooldown: Vercel may restart serverless instances.
 let geminiRateLimitedUntil = 0;
 
 function isGeminiCoolingDown() {
@@ -397,33 +396,68 @@ export default async function handler(req, res) {
       });
     }
 
-    let total = 0;
+    // CLEAN AND VALIDATE MESSAGES.
+    // Older long AI answers are shortened rather than rejected.
 
-    for (const message of messages) {
+    for (let i = 0; i < messages.length; i++) {
+      const message = messages[i];
+
       if (
         !message ||
         !["user", "assistant"].includes(message.role) ||
-        typeof message.content !== "string" ||
-        !message.content.trim() ||
-        message.content.length > MAX_MESSAGE_CHARS
+        typeof message.content !== "string"
       ) {
         return res.status(400).json({
-          error: "Invalid message."
+          error: "Invalid message format."
         });
       }
 
-      total += message.content.length;
-    }
+      message.content = message.content.trim();
 
-    if (total > MAX_TOTAL_CHARS) {
-      return res.status(400).json({
-        error: "Conversation is too long."
-      });
+      if (!message.content) {
+        return res.status(400).json({
+          error: "Empty message."
+        });
+      }
+
+      // Preserve the latest user question in full.
+      if (
+        i === messages.length - 1 &&
+        message.content.length > MAX_MESSAGE_CHARS
+      ) {
+        return res.status(400).json({
+          error: "Your latest message is too long."
+        });
+      }
+
+      // Shorten older messages if necessary.
+      if (message.content.length > MAX_MESSAGE_CHARS) {
+        message.content =
+          message.content.slice(0, MAX_MESSAGE_CHARS - 30) +
+          "\n[Earlier message shortened]";
+      }
     }
 
     if (messages[messages.length - 1].role !== "user") {
       return res.status(400).json({
         error: "Last message must be from the user."
+      });
+    }
+
+    // Remove oldest conversation messages if total is too large.
+    let total = messages.reduce(
+      (sum, message) => sum + message.content.length,
+      0
+    );
+
+    while (total > MAX_TOTAL_CHARS && messages.length > 1) {
+      const removed = messages.shift();
+      total -= removed.content.length;
+    }
+
+    if (total > MAX_TOTAL_CHARS) {
+      return res.status(400).json({
+        error: "Your latest message is too long."
       });
     }
 

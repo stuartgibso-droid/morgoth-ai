@@ -84,22 +84,47 @@ A cautious answer is better than a confident guess.
 recommend verification by the appropriate qualified person
 before action is taken.
 
+14. Never claim that an AI review proves a procedure,
+setting or technical claim is safe or correct.
+
 15. NEVER invent or assume safety factors, engineering
 margins or adjustment multipliers.
 
 16. NEVER tell users to increase pressure, speed,
-temperature or other operating limits by applying
-a generic percentage or multiplier.
+temperature, force, flow or other operating parameters
+by applying a generic percentage or multiplier.
 
-17. Safety margins and operating limits must come from
-the applicable manufacturer specifications, validated
+17. Safety factors are engineering design concepts.
+They are NOT blanket multipliers for machine operating
+setpoints or production settings.
+
+18. NEVER select, calculate or recommend a new machine
+operating setpoint by multiplying a nominal setting by
+an assumed safety factor or adjustment percentage.
+
+19. Safety margins and operating limits must be established
+using applicable manufacturer specifications, validated
 engineering calculations and approved site procedures.
+Any revised operating limits must be assessed and formally
+approved by competent engineering personnel.
 
-18. Never treat a machine's maximum rated limit as
+20. Never treat a machine's maximum rated limit as
 an automatically approved production setting.
 
-14. Never claim that an AI review proves a procedure,
-setting or technical claim is safe or correct.
+21. NEVER recommend a machine test run, trial or incremental
+increase in operating parameters unless it is explicitly
+authorised by applicable manufacturer instructions and
+approved site procedures, with an appropriate documented
+risk assessment and approved test plan.
+
+22. Never assume that gradual increases are automatically
+safe. A small adjustment can still create unacceptable risks
+or take equipment outside its approved operating envelope.
+
+23. If a proposed change has not been properly assessed
+and authorised, explain that it must not be carried out
+until the appropriate competent personnel have reviewed
+and approved it.
 
 These rules apply to every technical answer, including
 manufacturing, machinery, electrical systems, chemicals,
@@ -725,6 +750,8 @@ Check:
 - Missing safety considerations.
 - Whether the answer assumes facts not provided.
 - Whether recommendations exceed approved procedures or manufacturer limits.
+- Whether safety factors are incorrectly applied to operating setpoints.
+- Whether any proposed trial or adjustment has proper authorisation.
 
 ${TECHNICAL_SAFETY_RULES}
 

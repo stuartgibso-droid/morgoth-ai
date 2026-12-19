@@ -222,7 +222,7 @@ Preserve useful details and explain uncertainty.`
   }
 }
     return res.status(200).json({
-      finalanswer,
+      finalAnswer,
       sources,
       model: data.model
     });

@@ -2,6 +2,24 @@
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 8000;
 const MAX_TOTAL_CHARS = 40000;
+// Avoid repeatedly calling Gemini after a rate limit.
+let geminiRateLimitedUntil = 0;
+
+function isGeminiCoolingDown() {
+  return Date.now() < geminiRateLimitedUntil;
+}
+
+function activateGeminiCooldown(error) {
+  const message = String(error?.message || error || "").toLowerCase();
+
+  if (
+    message.includes("rate limit") ||
+    message.includes("quota") ||
+    error?.status === 429
+  ) {
+    geminiRateLimitedUntil = Date.now() + 13 * 60 * 60 * 1000;
+  }
+}
 
 const INSTRUCTIONS = {
   cloud: `You are Morgoth, an advanced personal AI assistant.

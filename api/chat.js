@@ -157,6 +157,9 @@ ${lesson.lesson}`
 }
 
 async function runGroqVerification(prompt) {
+    if (isGeminiCoolingDown()) {
+    throw new Error("Gemini temporarily paused after rate limit. Groq remains available.");
+  }
   const key = process.env.GROQ_API_KEY;
 
   if (!key) throw new Error("Groq key missing.");

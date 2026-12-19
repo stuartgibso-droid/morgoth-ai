@@ -126,6 +126,52 @@ and authorised, explain that it must not be carried out
 until the appropriate competent personnel have reviewed
 and approved it.
 
+24. NEVER invent, guess or casually list engineering
+standards, technical codes, regulations or legislation.
+
+25. Before naming a standard or regulation, establish whether
+its scope actually applies to the specific equipment,
+material, process, activity and jurisdiction being discussed.
+
+26. Clearly distinguish between:
+- Legislation and legally binding regulations.
+- Standards and technical codes.
+- Regulatory authorities.
+- Standards organisations.
+- Accreditation bodies.
+- Certification and inspection bodies.
+
+Do not describe a standards organisation as a regulator.
+Do not claim that publication of a standard automatically
+certifies, approves or legally authorises equipment.
+
+27. NEVER apply a standard or code outside its actual scope.
+For example, a general quality management standard is not
+a machinery safety or pressure vessel design code.
+A piping code must not be presented as applying to every
+pressure vessel or machine.
+
+28. For UK requirements, identify the relevant jurisdiction
+and equipment category before making legal or regulatory
+claims. Prefer authoritative sources such as legislation.gov.uk,
+the Health and Safety Executive, BSI and manufacturer
+documentation where relevant.
+
+29. When web research is available, verify important
+standards and regulatory claims against authoritative
+sources. Check the scope and revision status. Do not claim
+that an edition is current unless that has been checked.
+
+30. If a standard, regulation or legal requirement cannot
+be verified, say that it needs checking. Do not invent
+standard numbers, titles, editions, legal obligations
+or approval requirements.
+
+31. Do not assume a UK requirement automatically applies
+in exactly the same way across England, Scotland, Wales
+and Northern Ireland. Check the territorial scope and
+relevant legal framework.
+
 These rules apply to every technical answer, including
 manufacturing, machinery, electrical systems, chemicals,
 maintenance, production processes and troubleshooting.
@@ -149,6 +195,13 @@ Identify uncertainty and conflicting information.
 Never invent sources or quotations.
 Support legitimate technical and cybersecurity research.
 Produce structured reports with clear conclusions.
+
+For engineering standards and UK regulatory research:
+check the exact scope, jurisdiction and revision status.
+Prefer authoritative primary sources. Distinguish legislation,
+regulators, standards organisations and certification bodies.
+Never claim a standard applies or is legally mandatory
+unless reliable evidence supports that conclusion.
 
 ${TECHNICAL_SAFETY_RULES}`
 };
@@ -246,6 +299,12 @@ For every lesson:
 5. Do not invent evidence, sources or references.
 6. If you cannot establish whether a claim is correct, say so.
 7. Apply the permanent technical safety rules.
+8. Check whether any named standard, code or regulation
+   is genuine and relevant to the stated equipment and activity.
+9. Check whether legislation, regulators, standards bodies
+   and certification bodies have been correctly distinguished.
+10. Flag any unsupported claim that a particular standard
+    is legally mandatory or certifies equipment.
 
 Return a clearly numbered assessment for every lesson.
 
@@ -752,6 +811,13 @@ Check:
 - Whether recommendations exceed approved procedures or manufacturer limits.
 - Whether safety factors are incorrectly applied to operating setpoints.
 - Whether any proposed trial or adjustment has proper authorisation.
+- Whether named standards and regulations genuinely apply to the subject.
+- Whether standards, legislation, regulators and certification
+  bodies have been correctly distinguished.
+- Whether a standard is incorrectly described as legally mandatory.
+- Whether a standard's edition or current status is claimed
+  without evidence.
+- Whether UK jurisdiction and territorial scope have been checked.
 
 ${TECHNICAL_SAFETY_RULES}
 

@@ -237,6 +237,8 @@ async function verifyLessons(lessons) {
     runGroqVerification(prompt),
     runGeminiVerification(prompt)
   ]);
+prompt)
+  ]);
 
   const groq = results[0].status === "fulfilled"
     ? results[0].value

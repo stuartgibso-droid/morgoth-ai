@@ -226,7 +226,7 @@ Preserve useful details and explain uncertainty.`
   sources,
   model: data.model
 });
-    });
+  
 
   } catch (error) {
     console.error("Morgoth server error:", error);

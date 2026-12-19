@@ -96,6 +96,7 @@ export default async function handler(req, res) {
       });
     }
 
+    // MAIN AI: GROQ
     const response = await fetch(
       "https://api.groq.com/openai/v1/chat/completions",
       {
@@ -111,14 +112,13 @@ export default async function handler(req, res) {
             ...messages
           ],
           reasoning_effort: "low",
-include_reasoning: false,
-max_completion_tokens: 8000,
-temperature: 0.6,
-tool_choice: "auto",
-tool_choice: mode === "research" ? "required" : "auto",
-tools: [
-  { type: "browser_search" }
-]
+          include_reasoning: false,
+          max_completion_tokens: 8000,
+          temperature: 0.6,
+          tool_choice: mode === "research" ? "required" : "auto",
+          tools: [
+            { type: "browser_search" }
+          ]
         }),
         signal: AbortSignal.timeout(55000)
       }
@@ -128,6 +128,7 @@ tools: [
 
     if (!response.ok) {
       console.error("Groq API error:", response.status, data);
+
       return res.status(response.status === 429 ? 429 : 502).json({
         error: response.status === 429
           ? "Groq usage limit reached. Please try again later."
@@ -136,100 +137,123 @@ tools: [
     }
 
     const assistantMessage = data.choices?.[0]?.message;
-const answer = assistantMessage?.content;
+    const answer = assistantMessage?.content;
 
-const sources = [];
-const seenUrls = new Set();
+    const sources = [];
+    const seenUrls = new Set();
 
-for (const tool of assistantMessage?.executed_tools || []) {
-  for (const page of tool.browser_results || []) {
-    try {
-      const url = new URL(page.url);
+    for (const tool of assistantMessage?.executed_tools || []) {
+      for (const page of tool.browser_results || []) {
+        try {
+          const url = new URL(page.url);
 
-      if (
-        !["https:", "http:"].includes(url.protocol) ||
-        seenUrls.has(url.href)
-      ) continue;
+          if (
+            !["https:", "http:"].includes(url.protocol) ||
+            seenUrls.has(url.href)
+          ) continue;
 
-      seenUrls.add(url.href);
+          seenUrls.add(url.href);
 
-      sources.push({
-        title: page.title || url.hostname,
-        url: url.href
-      });
-    } catch {
-      // Ignore invalid source URLs.
+          sources.push({
+            title: page.title || url.hostname,
+            url: url.href
+          });
+        } catch {
+          // Ignore invalid source URLs.
+        }
+      }
     }
-  }
-}
 
     if (!answer) {
       return res.status(502).json({
         error: "Groq returned an empty response."
       });
     }
-let finalAnswer = answer;
 
-const reviewerModel = process.env.MORGOTH_REVIEW_MODEL;
+    // INDEPENDENT REVIEWER: GOOGLE GEMINI
+    let finalAnswer = answer;
+    let reviewerStatus = "not configured";
 
-if (reviewerModel) {
-  try {
-    const reviewResponse = await fetch(
-      "https://api.groq.com/openai/v1/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${apiKey}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model: reviewerModel,
-          messages: [
-            {
-              role: "system",
-              content: `You are Morgoth's independent AI reviewer.
-Review the original question and draft answer.
-Identify errors, weak reasoning and unsupported claims.
-Produce an improved final answer.
-Do not invent facts or sources.
-Preserve useful details and explain uncertainty.`
+    const geminiKey = process.env.GEMINI_API_KEY;
+
+    if (geminiKey) {
+      try {
+        const reviewPrompt = `You are Morgoth's independent AI reviewer.
+
+Review the original question and the draft answer produced by another AI.
+
+Your tasks:
+- Identify factual errors and weak reasoning.
+- Check calculations and technical details.
+- Identify unsupported claims.
+- Correct mistakes where possible.
+- Preserve useful information.
+- Explain uncertainty honestly.
+- Never invent facts, sources or citations.
+
+Return the improved final answer directly.
+
+ORIGINAL QUESTION:
+${messages[messages.length - 1].content}
+
+DRAFT ANSWER:
+${answer}`;
+
+        const reviewResponse = await fetch(
+          "https://generativelanguage.googleapis.com/v1beta/interactions",
+          {
+            method: "POST",
+            headers: {
+              "x-goog-api-key": geminiKey,
+              "Content-Type": "application/json"
             },
-            {
-              role: "user",
-              content: `Original question:\n${messages[messages.length - 1].content}\n\nDraft answer:\n${answer}`
-            }
-          ],
-          temperature: 0.2,
-          max_completion_tokens: 4000
-        }),
-        signal: AbortSignal.timeout(30000)
-      }
-    );
+            body: JSON.stringify({
+              model: "gemini-helium",
+              input: reviewPrompt
+            }),
+            signal: AbortSignal.timeout(25000)
+          }
+        );
 
-    if (reviewResponse.ok) {
-      const reviewData = await reviewResponse.json();
-      const reviewedAnswer =
-        reviewData.choices?.[0]?.message?.content;
+        const reviewData = await reviewResponse.json();
 
-      if (typeof reviewedAnswer === "string" && reviewedAnswer.trim()) {
-        finalAnswer = reviewedAnswer;
+        if (reviewResponse.ok) {
+          const reviewedAnswer = reviewData.output_text;
+
+          if (
+            typeof reviewedAnswer === "string" &&
+            reviewedAnswer.trim()
+          ) {
+            finalAnswer = reviewedAnswer.trim();
+            reviewerStatus = "Gemini successful";
+          } else {
+            reviewerStatus = "Gemini returned no answer";
+            console.error("Gemini returned no output text.");
+          }
+        } else {
+          reviewerStatus = "Gemini failed";
+          console.error(
+            "Gemini reviewer failed:",
+            reviewResponse.status,
+            reviewData
+          );
+        }
+      } catch (error) {
+        reviewerStatus = "Gemini connection failed";
+        console.error("Gemini reviewer error:", error);
       }
-    } else {
-      console.error("Morgoth reviewer failed:", reviewResponse.status);
     }
-  } catch (error) {
-    console.error("Morgoth reviewer error:", error);
-  }
-}
+
     return res.status(200).json({
-  answer: finalAnswer,
-  sources,
-  model: data.model
-});
-  
+      answer: finalAnswer,
+      sources,
+      model: data.model,
+      reviewer: reviewerStatus
+    });
 
   } catch (error) {
     console.error("Morgoth server error:", error);
+
     return res.status(500).json({
       error: "Morgoth could not connect to its AI provider. Please try again."
     });

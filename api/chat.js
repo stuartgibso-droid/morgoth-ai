@@ -168,9 +168,61 @@ for (const tool of assistantMessage?.executed_tools || []) {
         error: "Groq returned an empty response."
       });
     }
+let finalAnswer = answer;
 
+const reviewerModel = process.env.MORGOTH_REVIEW_MODEL;
+
+if (reviewerModel) {
+  try {
+    const reviewResponse = await fetch(
+      "https://api.groq.com/openai/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: reviewerModel,
+          messages: [
+            {
+              role: "system",
+              content: `You are Morgoth's independent AI reviewer.
+Review the original question and draft answer.
+Identify errors, weak reasoning and unsupported claims.
+Produce an improved final answer.
+Do not invent facts or sources.
+Preserve useful details and explain uncertainty.`
+            },
+            {
+              role: "user",
+              content: `Original question:\n${messages[messages.length - 1].content}\n\nDraft answer:\n${answer}`
+            }
+          ],
+          temperature: 0.2,
+          max_completion_tokens: 4000
+        }),
+        signal: AbortSignal.timeout(30000)
+      }
+    );
+
+    if (reviewResponse.ok) {
+      const reviewData = await reviewResponse.json();
+      const reviewedAnswer =
+        reviewData.choices?.[0]?.message?.content;
+
+      if (typeof reviewedAnswer === "string" && reviewedAnswer.trim()) {
+        finalAnswer = reviewedAnswer;
+      }
+    } else {
+      console.error("Morgoth reviewer failed:", reviewResponse.status);
+    }
+  } catch (error) {
+    console.error("Morgoth reviewer error:", error);
+  }
+}
     return res.status(200).json({
-      answer,
+      finalanswer,
       sources,
       model: data.model
     });

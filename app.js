@@ -95,6 +95,22 @@ function createLearningPanel() {
   count.id = "memoryCount";
   count.style.cssText = "margin:12px 0;font-weight:bold;";
 
+  const verify = document.createElement("button");
+  verify.id = "verifyLessons";
+  verify.textContent = "VERIFY LESSONS";
+  verify.style.cssText =
+    "padding:10px 14px;margin:8px 0;cursor:pointer;";
+
+  verify.onclick = verifySavedLessons;
+
+  const result = document.createElement("div");
+  result.id = "verificationResult";
+  result.style.cssText =
+    "margin-top:12px;padding:12px;border:1px solid #5555;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;";
+
+  result.textContent =
+    "Verification results will appear here.";
+
   const list = document.createElement("div");
   list.id = "memoryList";
 
@@ -107,10 +123,22 @@ function createLearningPanel() {
     if (confirm("Delete all Morgoth learning memories?")) {
       memories = [];
       persistMemories();
+
+      result.textContent =
+        "Learning memory cleared. Previous verification results are no longer displayed.";
+
     }
   };
 
-  panel.append(heading, description, count, list, clear);
+  panel.append(
+    heading,
+    description,
+    count,
+    verify,
+    result,
+    list,
+    clear
+  );
 
   $("localPanel").append(panel);
 }
@@ -216,7 +244,6 @@ function findRelevantMemories(question) {
     .map(item => item.memory);
 }
 
-// Returns both the context and the exact lessons included.
 function buildMemoryContext(question, originalLength) {
   const relevant = findRelevantMemories(question);
 
@@ -244,6 +271,86 @@ function buildMemoryContext(question, originalLength) {
   }
 
   return { context, included };
+}
+
+// ----------------------------------
+// VERIFY SAVED LESSONS
+// ----------------------------------
+
+async function verifySavedLessons() {
+  const button = $("verifyLessons");
+  const result = $("verificationResult");
+
+  if (!memories.length) {
+    result.textContent =
+      "There are no saved lessons to verify yet.";
+    return;
+  }
+
+  // Review up to five most recently saved lessons.
+  const selected = memories.slice(0, 5).map(memory => ({
+    question: String(memory.question || "Saved lesson"),
+    lesson: String(memory.lesson || "")
+  }));
+
+  button.disabled = true;
+  button.textContent = "REVIEWING...";
+  result.textContent =
+    `Sending ${selected.length} saved lesson(s) to Groq and Gemini for independent assessment. Please wait.`;
+
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        action: "verify_lessons",
+        lessons: selected
+      })
+    });
+
+    const data = await response.json().catch(() => null);
+
+    if (!response.ok || !data) {
+      throw new Error(
+        data?.error || `Verification failed (${response.status})`
+      );
+    }
+
+    if (data.action !== "verify_lessons") {
+      throw new Error("Unexpected response from Morgoth.");
+    }
+
+    result.textContent =
+      "MORGOTH KNOWLEDGE REVIEW\n\n" +
+      `STATUS: ${data.reviewStatus || "Unknown"}\n\n` +
+      `COMPARISON:\n${data.comparison || "Not available"}\n\n` +
+      "GROQ ASSESSMENT\n" +
+      (data.groqAssessment || "Not available") +
+      "\n\n" +
+      "GEMINI ASSESSMENT\n" +
+      (data.geminiAssessment || "Not available") +
+      "\n\n" +
+      "IMPORTANT WARNING\n" +
+      (data.warning || "AI assessments are not proof of factual accuracy.") +
+      (
+        data.errors?.groq || data.errors?.gemini
+          ? "\n\nPROVIDER ERRORS\n" +
+            `Groq: ${data.errors.groq || "None"}\n` +
+            `Gemini: ${data.errors.gemini || "None"}`
+          : ""
+      );
+
+  } catch (error) {
+    result.textContent =
+      "VERIFICATION FAILED\n\n" +
+      (error.message || "Unknown error") +
+      "\n\nYour saved lessons have not been changed.";
+  } finally {
+    button.disabled = false;
+    button.textContent = "VERIFY LESSONS";
+  }
 }
 
 createLearningPanel();
@@ -342,7 +449,6 @@ function addAIStatus(el, data) {
   el.append(status);
 }
 
-// Shows exactly which saved lessons were included in the request.
 function addMemoryStatus(el, included) {
   const status = document.createElement("div");
 
@@ -430,14 +536,12 @@ async function send() {
   $("send").disabled = true;
 
   try {
-    // Retrieve matching lessons from browser storage.
     const memoryResult =
       buildMemoryContext(message, message.length);
 
     const memoryContext = memoryResult.context;
     const includedMemories = memoryResult.included;
 
-    // Add matching lessons to the request only.
     const requestHistory = history
       .slice(-MAX_HISTORY)
       .map(item => ({ ...item }));

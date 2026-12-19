@@ -126,7 +126,6 @@ function createLearningPanel() {
 
       result.textContent =
         "Learning memory cleared. Previous verification results are no longer displayed.";
-
     }
   };
 
@@ -287,7 +286,6 @@ async function verifySavedLessons() {
     return;
   }
 
-  // Review up to five most recently saved lessons.
   const selected = memories.slice(0, 5).map(memory => ({
     question: String(memory.question || "Saved lesson"),
     lesson: String(memory.lesson || "")
@@ -403,10 +401,77 @@ function addMessage(text, kind) {
   el.className = "bubble " + kind;
   el.textContent = text;
 
+  // Lighter background for Morgoth's responses.
+  if (kind.includes("assistant")) {
+    el.style.backgroundColor = "#edf2f7";
+    el.style.color = "#18212b";
+    el.style.border = "1px solid #d5dee8";
+  }
+
   $("messages").append(el);
   $("messages").scrollTop = $("messages").scrollHeight;
 
   return el;
+}
+
+// ----------------------------------
+// COPY RESPONSE BUTTON
+// ----------------------------------
+
+async function copyResponse(text, button) {
+  const originalText = button.textContent;
+
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const temporary = document.createElement("textarea");
+
+      temporary.value = text;
+      temporary.setAttribute("readonly", "");
+      temporary.style.position = "fixed";
+      temporary.style.opacity = "0";
+
+      document.body.append(temporary);
+      temporary.select();
+
+      const copied = document.execCommand("copy");
+      temporary.remove();
+
+      if (!copied) {
+        throw new Error("Copy was not successful.");
+      }
+    }
+
+    button.textContent = "COPIED";
+    button.disabled = true;
+
+    setTimeout(() => {
+      button.textContent = originalText;
+      button.disabled = false;
+    }, 1600);
+
+  } catch (error) {
+    button.textContent = "COPY FAILED";
+
+    setTimeout(() => {
+      button.textContent = originalText;
+    }, 2000);
+  }
+}
+
+function addCopyButton(el, answer) {
+  const button = document.createElement("button");
+
+  button.textContent = "COPY RESPONSE";
+  button.type = "button";
+
+  button.style.cssText =
+    "display:inline-block;margin-top:12px;margin-right:8px;padding:9px 13px;border:1px solid #aab8c7;border-radius:7px;background:#ffffff;color:#263445;font-weight:600;cursor:pointer;";
+
+  button.onclick = () => copyResponse(answer, button);
+
+  el.append(button);
 }
 
 function addSources(el, sources) {
@@ -580,6 +645,7 @@ async function send() {
     waiting.classList.remove("pending");
     waiting.textContent = data.answer;
 
+    addCopyButton(waiting, data.answer);
     addAIStatus(waiting, data);
     addMemoryStatus(waiting, includedMemories);
     addSources(waiting, data.sources);

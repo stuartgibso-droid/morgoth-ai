@@ -2,7 +2,21 @@
 const $ = (id) => document.getElementById(id);
 
 let mode = "local";
-let notes = JSON.parse(localStorage.getItem("morgoth_notes") || "[]");
+
+function readStorage(key, fallback) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || "null");
+    return value ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+let notes = readStorage("morgoth_notes", []);
+let memories = readStorage("morgoth_learning", []);
+
+if (!Array.isArray(notes)) notes = [];
+if (!Array.isArray(memories)) memories = [];
 
 function renderNotes() {
   $("notes").innerHTML = "";
@@ -48,6 +62,190 @@ $("saveNote").onclick = () => {
 
 renderNotes();
 
+// ----------------------------------
+// MORGOTH LEARNING ENGINE
+// ----------------------------------
+
+function persistMemories() {
+  localStorage.setItem(
+    "morgoth_learning",
+    JSON.stringify(memories)
+  );
+
+  renderMemories();
+}
+
+function createLearningPanel() {
+  const panel = document.createElement("section");
+
+  panel.id = "learningPanel";
+  panel.style.cssText =
+    "margin-top:24px;padding:16px;border:1px solid #5555;border-radius:12px;";
+
+  const heading = document.createElement("h3");
+  heading.textContent = "Morgoth Learning Engine";
+
+  const description = document.createElement("p");
+  description.textContent =
+    "Save useful lessons for Morgoth to remember and reuse in future conversations.";
+
+  description.className = "hint";
+
+  const count = document.createElement("div");
+  count.id = "memoryCount";
+  count.style.cssText = "margin:12px 0;font-weight:bold;";
+
+  const list = document.createElement("div");
+  list.id = "memoryList";
+
+  const clear = document.createElement("button");
+  clear.textContent = "CLEAR LEARNING MEMORY";
+
+  clear.onclick = () => {
+    if (!memories.length) return;
+
+    if (confirm("Delete all Morgoth learning memories?")) {
+      memories = [];
+      persistMemories();
+    }
+  };
+
+  panel.append(heading, description, count, list, clear);
+
+  $("localPanel").append(panel);
+}
+
+function renderMemories() {
+  const count = $("memoryCount");
+  const list = $("memoryList");
+
+  if (!count || !list) return;
+
+  count.textContent =
+    `Saved lessons: ${memories.length}`;
+
+  list.innerHTML = "";
+
+  if (!memories.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = "Morgoth has not learned any lessons yet.";
+    list.append(empty);
+    return;
+  }
+
+  memories.forEach((memory, index) => {
+    const item = document.createElement("div");
+
+    item.style.cssText =
+      "padding:12px 0;border-top:1px solid #5555;";
+
+    const question = document.createElement("strong");
+    question.textContent =
+      memory.question || "Saved lesson";
+
+    const lesson = document.createElement("p");
+    lesson.textContent = memory.lesson;
+
+    const del = document.createElement("button");
+    del.textContent = "DELETE LESSON";
+
+    del.onclick = () => {
+      memories.splice(index, 1);
+      persistMemories();
+    };
+
+    item.append(question, lesson, del);
+    list.append(item);
+  });
+}
+
+function saveLesson(question, answer) {
+  const lesson = answer.trim().slice(0, 2500);
+
+  if (!lesson) return;
+
+  const duplicate = memories.some(memory =>
+    memory.lesson === lesson
+  );
+
+  if (duplicate) {
+    alert("Morgoth already has this lesson saved.");
+    return;
+  }
+
+  memories.unshift({
+    question: question.slice(0, 300),
+    lesson,
+    createdAt: new Date().toISOString()
+  });
+
+  // Keep the learning memory manageable.
+  memories = memories.slice(0, 100);
+
+  persistMemories();
+
+  alert("Lesson saved. Morgoth can now reuse it in future chats.");
+}
+
+function findRelevantMemories(question) {
+  const words = question
+    .toLowerCase()
+    .match(/[a-z0-9]{3,}/g) || [];
+
+  if (!words.length || !memories.length) return [];
+
+  const scored = memories.map(memory => {
+    const text =
+      `${memory.question || ""} ${memory.lesson || ""}`
+        .toLowerCase();
+
+    let score = 0;
+
+    for (const word of words) {
+      if (text.includes(word)) score++;
+    }
+
+    return { memory, score };
+  });
+
+  return scored
+    .filter(item => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5)
+    .map(item => item.memory);
+}
+
+function buildMemoryContext(question, originalLength) {
+  const relevant = findRelevantMemories(question);
+
+  if (!relevant.length) return "";
+
+  let context = "\n\nRELEVANT SAVED MORGOTH LESSONS:\n";
+  context +=
+    "These are user-approved saved lessons. Use them when relevant, but check whether they apply. They are not automatically verified facts.\n";
+
+  for (const memory of relevant) {
+    const entry =
+      `\nPrevious question: ${memory.question}\nLesson: ${memory.lesson}\n`;
+
+    if (originalLength + context.length + entry.length > 7800) {
+      break;
+    }
+
+    context += entry;
+  }
+
+  return context;
+}
+
+createLearningPanel();
+renderMemories();
+
+// ----------------------------------
+// MODE SELECTION
+// ----------------------------------
+
 function setMode(next) {
   mode = next;
 
@@ -75,6 +273,10 @@ function setMode(next) {
 document.querySelectorAll(".mode").forEach(b =>
   b.onclick = () => setMode(b.dataset.mode)
 );
+
+// ----------------------------------
+// CHAT SYSTEM
+// ----------------------------------
 
 const MAX_HISTORY = 20;
 const MAX_MESSAGE_CHARS = 8000;
@@ -133,6 +335,26 @@ function addAIStatus(el, data) {
   el.append(status);
 }
 
+function addLearningButton(el, question, answer) {
+  const button = document.createElement("button");
+
+  button.textContent = "SAVE AS LESSON";
+  button.style.cssText =
+    "margin-top:12px;padding:8px 12px;cursor:pointer;";
+
+  button.onclick = () => {
+    saveLesson(question, answer);
+    button.textContent = "LESSON SAVED";
+    button.disabled = true;
+  };
+
+  el.append(button);
+}
+
+// ----------------------------------
+// SEND MESSAGE
+// ----------------------------------
+
 async function send() {
   if (sending) return;
 
@@ -163,13 +385,26 @@ async function send() {
   $("send").disabled = true;
 
   try {
+    // Retrieve relevant lessons from local memory.
+    const memoryContext =
+      buildMemoryContext(message, message.length);
+
+    // Add memories only to the request, not the visible chat.
+    const requestHistory = history
+      .slice(-MAX_HISTORY)
+      .map(item => ({ ...item }));
+
+    const lastMessage = requestHistory[requestHistory.length - 1];
+
+    lastMessage.content += memoryContext;
+
     const response = await fetch("/api/chat", {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        messages: history.slice(-MAX_HISTORY),
+        messages: requestHistory,
         mode
       })
     });
@@ -195,6 +430,12 @@ async function send() {
 
     addAIStatus(waiting, data);
     addSources(waiting, data.sources);
+
+    addLearningButton(
+      waiting,
+      message,
+      data.answer
+    );
 
     history.push({
       role: "assistant",
@@ -230,6 +471,10 @@ $("prompt").addEventListener("keydown", e => {
   }
 });
 
+// ----------------------------------
+// QUICK PROMPTS
+// ----------------------------------
+
 document.querySelectorAll(".quickgrid button").forEach(b => {
   b.onclick = () => {
     setMode(
@@ -242,6 +487,10 @@ document.querySelectorAll(".quickgrid button").forEach(b => {
     $("prompt").focus();
   };
 });
+
+// ----------------------------------
+// SERVICE WORKER
+// ----------------------------------
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

@@ -20,14 +20,21 @@ if (!Array.isArray(memories)) memories = [];
 
 function renderNotes() {
   $("notes").innerHTML = "";
+  const query = ($("noteSearch")?.value || "").trim().toLowerCase();
+  const visibleNotes = notes.map((note, index) => ({ note, index }))
+    .filter(item => !query || String(item.note).toLowerCase().includes(query));
 
   if (!notes.length) {
     $("notes").innerHTML =
       '<div class="hint">Your private vault is empty. Add a note above.</div>';
     return;
   }
+  if (!visibleNotes.length) {
+    $("notes").innerHTML = '<div class="hint">No notes match that search.</div>';
+    return;
+  }
 
-  notes.forEach((note, index) => {
+  visibleNotes.forEach(({ note, index }) => {
     const el = document.createElement("div");
     el.className = "note";
 
@@ -50,6 +57,8 @@ function persistNotes() {
   localStorage.setItem("morgoth_notes", JSON.stringify(notes));
   renderNotes();
 }
+
+$("noteSearch").addEventListener("input", renderNotes);
 
 $("saveNote").onclick = () => {
   const v = $("noteInput").value.trim();
@@ -395,6 +404,33 @@ const MAX_MESSAGE_CHARS = 8000;
 
 let history = [];
 let sending = false;
+const CHAT_STORAGE_KEY = "morgoth_chat_history_v1";
+const CHAT_OPT_IN_KEY = "morgoth_chat_remember_v1";
+
+function renderStoredHistory() {
+  $("messages").innerHTML = "";
+  if (!history.length) {
+    addMessage("I’m Morgoth. Give me a problem to solve, code to write, or a subject to investigate.", "assistant");
+    return;
+  }
+  history.forEach(item => addMessage(item.content, item.role === "user" ? "user" : "assistant"));
+}
+
+function persistChatIfEnabled() {
+  if (!$("rememberChat")?.checked) return;
+  try {
+    localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(history.slice(-MAX_HISTORY)));
+  } catch {
+    $("hint").textContent = "This iPhone could not save the chat. Your current conversation is still available until you leave this page.";
+  }
+}
+
+function clearChat() {
+  if (sending) return;
+  history = [];
+  try { localStorage.removeItem(CHAT_STORAGE_KEY); } catch {}
+  renderStoredHistory();
+}
 
 function addMessage(text, kind) {
   const el = document.createElement("div");
@@ -413,6 +449,31 @@ function addMessage(text, kind) {
 
   return el;
 }
+
+// Chat history is opt-in because conversations may contain private information.
+try {
+  $("rememberChat").checked = localStorage.getItem(CHAT_OPT_IN_KEY) === "true";
+  if ($("rememberChat").checked) {
+    const saved = JSON.parse(localStorage.getItem(CHAT_STORAGE_KEY) || "[]");
+    if (Array.isArray(saved)) {
+      history = saved.filter(item =>
+        item && ["user", "assistant"].includes(item.role) &&
+        typeof item.content === "string"
+      ).slice(-MAX_HISTORY);
+      renderStoredHistory();
+    }
+  }
+} catch {
+  history = [];
+}
+$("rememberChat").addEventListener("change", () => {
+  try {
+    localStorage.setItem(CHAT_OPT_IN_KEY, String($("rememberChat").checked));
+    if ($("rememberChat").checked) persistChatIfEnabled();
+    else localStorage.removeItem(CHAT_STORAGE_KEY);
+  } catch {}
+});
+$("clearChat").addEventListener("click", clearChat);
 
 // ----------------------------------
 // COPY RESPONSE BUTTON
@@ -594,6 +655,7 @@ async function send() {
     role: "user",
     content: message
   });
+  persistChatIfEnabled();
 
   const waiting = addMessage("Morgoth is thinking…", "assistant pending");
 
@@ -660,9 +722,11 @@ async function send() {
       role: "assistant",
       content: data.answer
     });
+    persistChatIfEnabled();
 
   } catch (err) {
     history.pop();
+    persistChatIfEnabled();
 
     waiting.classList.remove("pending");
     waiting.classList.add("error");

@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#090a12">
+  <meta name="description" content="Morgoth personal AI workspace with a private on-device vault, cloud reasoning and research modes.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Morgoth">
@@ -36,12 +37,14 @@
       <div class="panelhead"><div><b>Private vault</b><small>Notes stay in this browser on this device.</small></div><span class="lock">🔒 ON-DEVICE</span></div>
       <textarea id="noteInput" rows="3" placeholder="Add a private note, idea, reminder or detail..."></textarea>
       <button id="saveNote" class="secondary">SAVE TO PRIVATE VAULT</button>
+      <input id="noteSearch" class="searchbox" type="search" placeholder="Search your saved notes..." aria-label="Search saved notes">
       <div id="notes" class="notes"></div>
       <p class="privacyhint">Local Vault searches your saved notes on this iPhone. It does not send them to the cloud. It is private storage and retrieval, not an offline language model.</p>
     </section>
 
     <section id="chatPanel" class="panel hidden">
-      <div class="panelhead"><div><b id="modeTitle">Cloud intelligence</b><small id="modeDesc">Advanced reasoning and problem solving.</small></div><span class="lock cloudlock">☁ SECURE CONNECTION</span></div>
+      <div class="panelhead"><div><b id="modeTitle">Cloud intelligence</b><small id="modeDesc">Advanced reasoning and problem solving.</small></div><span class="lock cloudlock">☁ CLOUD AI</span></div>
+      <div class="chattools"><label><input id="rememberChat" type="checkbox"> Remember chat on this iPhone</label><button id="clearChat" type="button">CLEAR CHAT</button></div>
       <div id="messages" class="messages">
         <div class="bubble assistant">I’m Morgoth. Give me a problem to solve, code to write, or a subject to investigate.</div>
       </div>
@@ -49,7 +52,7 @@
         <textarea id="prompt" rows="2" placeholder="Ask Morgoth anything..."></textarea>
         <button id="send" aria-label="Send message">↑</button>
       </div>
-      <div id="hint" class="hint">Your prompt is sent to the configured AI provider. Private Vault notes are never attached automatically.</div>
+      <div id="hint" class="hint">Cloud prompts are sent to the configured AI providers. Private Vault notes are never attached automatically. Chat saving is off unless you enable it.</div>
     </section>
 
     <section class="quick">
@@ -61,7 +64,7 @@
         <button data-prompt="Explain this clearly, step by step, with examples: ">↗ <span>Learn something</span></button>
       </div>
     </section>
-    <footer> MORGOTH AI <span>•</span> HYBRID EDITION <span>•</span> PRIVATE BY DESIGN</footer>
+    <footer> MORGOTH AI <span>•</span> HYBRID EDITION <span>•</span> PRIVACY CONTROLS</footer>
   </main>
   <script src="/app.js"></script>
 </body>
